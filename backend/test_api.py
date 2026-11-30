@@ -50,6 +50,10 @@ class Workflow(unittest.TestCase):
         self.c.post("/api/submissions/s2/final-decision", json={"decision": "revise", "reason": "r"})
         self.assertEqual(self.state("s2"), "DECIDED")
 
+    def test_author_view_hides_reviewers(self):
+        for s in self.c.get("/api/submissions?authorId=u2").json():
+            self.assertEqual((s["shortlist"], s["audit"]), ([], []))
+
     def test_upload(self):
         form = {"authorId": "u1", "title": "A field study", "abstract": "Survey data."}
         bad = self.c.post("/api/submissions", data=form, files={"file": ("a.pdf", b"nope")})

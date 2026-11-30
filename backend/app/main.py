@@ -22,10 +22,17 @@ def get(sid: str) -> dict:
     return db[sid]
 
 
+def author_view(sub: dict) -> dict:
+    """No reviewer names, scores or audit trail. Not access control: there is no auth yet."""
+    return {**sub, "runs": [{"stage": r["stage"]} for r in sub["runs"]],
+            "audit": [], "shortlist": [], "assignments": []}
+
+
 @app.get("/api/submissions")
 def list_submissions(authorId: Optional[str] = None):
     subs = [s for s in db.values() if not authorId or s["authorId"] == authorId]
-    return sorted(subs, key=lambda s: s["createdAt"], reverse=True)
+    subs = sorted(subs, key=lambda s: s["createdAt"], reverse=True)
+    return [author_view(s) for s in subs] if authorId else subs
 
 
 @app.get("/api/submissions/{sid}")
@@ -49,7 +56,7 @@ async def create_submission(
         f"s-{uuid.uuid4().hex[:8]}", authorId, institution, title.strip(), abstract.strip(),
         [k.strip() for k in keywords.split(",") if k.strip()], file.filename, len(data))
     db[sub["id"]] = sub
-    return sub
+    return author_view(sub)
 
 
 class Decision(BaseModel):
