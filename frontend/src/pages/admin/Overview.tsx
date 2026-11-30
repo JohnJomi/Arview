@@ -3,17 +3,18 @@ import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import { getSubmissions, listReviewers, listUsers, userById } from '../../lib/api'
 import type { Reviewer, Submission, User } from '../../data/seed'
-import { StatusBadge, fmtDate } from '../../components/ui'
-
-const NEEDS_EDITOR = ['SCOPE_FLAGGED', 'SUBMITTED']
+import { NEEDS_EDITOR, StatusBadge, fmtDate } from '../../components/ui'
 
 export default function Overview() {
   const [users, setUsers] = useState<User[]>([])
   const [reviewers, setReviewers] = useState<Reviewer[]>([])
   const [subs, setSubs] = useState<Submission[]>([])
 
+  const [error, setError] = useState('')
+
   useEffect(() => {
     Promise.all([listUsers(), listReviewers(), getSubmissions()]).then(([u, r, s]) => { setUsers(u); setReviewers(r); setSubs(s) })
+      .catch((e: Error) => setError(e.message))
   }, [])
 
   const authors = users.filter((u) => u.role === 'author').length
@@ -28,8 +29,10 @@ export default function Overview() {
         <h1>Overview</h1>
       </div>
 
+      {error && <p className="error-text" role="alert">{error}</p>}
+
       <div className="stats">
-        <div className="stat"><span className="label">Articles</span><div className="stat-n">{subs.length}<small>{attention} need attention</small></div></div>
+        <div className="stat"><span className="label">Articles</span><div className="stat-n">{subs.length}<small>{attention} need editor</small></div></div>
         <div className="stat"><span className="label">In review</span><div className="stat-n">{inReview}</div></div>
         <div className="stat"><span className="label">Authors</span><div className="stat-n">{authors}<small>{users.length} users</small></div></div>
         <div className="stat"><span className="label">Reviewers</span><div className="stat-n">{activeRev}<small>of {reviewers.length} active</small></div></div>

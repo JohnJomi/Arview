@@ -8,6 +8,7 @@ const LINKS = {
   author: [{ to: '/author', label: 'My submissions', end: true }, { to: '/author/submit', label: 'New submission' }],
   admin: [
     { to: '/admin', label: 'Overview', end: true },
+    { to: '/admin/queue', label: 'Editor queue' },
     { to: '/admin/articles', label: 'Articles' },
     { to: '/admin/users', label: 'Users' },
     { to: '/admin/reviewers', label: 'Reviewers' },

@@ -1,0 +1,159 @@
+import { useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { decide, finalDecision, getSubmission, respondAssignment, userById } from '../../lib/api'
+import type { Stage, Submission, SubmissionState } from '../../data/seed'
+import { Pipeline, StatusBadge, fmtDate, fmtSize, rejectedStage } from '../../components/ui'
+
+const GATE: Partial<Record<SubmissionState, Stage>> = {
+  SCOPE_FLAGGED: 'scope', PLAGIARISM_FLAGGED: 'plagiarism',
+  CLASSIFICATION_REVIEW: 'classification', SHORTLIST_PENDING: 'reviewers',
+}
+
+export default function ArticleDetail() {
+  const { id = '' } = useParams()
+  const [sub, setSub] = useState<Submission | null>(null)
+  const [reason, setReason] = useState('')
+  const [domains, setDomains] = useState('')
+  const [picked, setPicked] = useState<string[]>([])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  function show(s: Submission) {
+    setSub(s)
+    setDomains(s.labels?.subdomains.join(', ') ?? '')
+    setPicked(s.shortlist.slice(0, 3).map((c) => c.id))
+  }
+  useEffect(() => { getSubmission(id).then(show).catch((e: Error) => setError(e.message)) }, [id])
+
+  async function act(call: () => Promise<Submission>) {
+    setBusy(true); setError('')
+    try { show(await call()); setReason('') }
+    catch (e) { setError((e as Error).message) }
+    finally { setBusy(false) }
+  }
+
+  if (!sub) return <p className={error ? 'error-text' : 'muted'}>{error || 'Loading…'}</p>
+
+  const gate = GATE[sub.state]
+  const isFlag = gate === 'scope' || gate === 'plagiarism'
+  const noReason = !reason.trim()
+
+  return (
+    <>
+      <div className="app-head">
+        <Link to="/admin/queue" className="label">← Editor queue</Link>
+        <h1>{sub.title}</h1>
+        <StatusBadge state={sub.state} />
+      </div>
+
+      <div className="work">
+        <div className="stack">
+          <section className="card">
+            <p className="cell-sub">
+              {userById(sub.authorId)?.name} · {sub.institution} · {fmtDate(sub.createdAt)} · {sub.fileName} ({fmtSize(sub.fileSize)})
+            </p>
+            <p className="muted" style={{ fontSize: 'var(--t-small)', marginTop: '0.75rem' }}>{sub.abstract}</p>
+          </section>
+
+          {sub.runs.map((r, i) => (
+            <section className="card" key={i}>
+              <div className="run-head">
+                <h3>{r.stage}</h3>
+                <span className={`verdict verdict-${r.flagged ? 'wait' : 'ok'}`}>{r.flagged ? 'Escalated' : 'Passed'}</span>
+              </div>
+              <p>{r.summary}{r.score !== null && <> · score {r.score}</>}</p>
+              <ul className="evidence">{r.evidence.map((e) => <li key={e}>{e}</li>)}</ul>
+              <div className="chips">{r.tools.map((t) => <span className="chip" key={t}>{t}</span>)}</div>
+              <p className="cell-sub" style={{ marginTop: '0.5rem' }}>{r.modelVersion} (simulated score)</p>
+            </section>
+          ))}
+
+          {(gate || sub.state === 'AWAITING_DECISION') && (
+            <section className="card">
+              <div className="run-head"><h3>Your decision</h3></div>
+
+              {gate === 'classification' && (
+                <div className="field">
+                  <label htmlFor="domains">Subdomains (comma separated)</label>
+                  <input id="domains" type="text" value={domains} onChange={(e) => setDomains(e.target.value)} />
+                </div>
+              )}
+
+              {gate === 'reviewers' && sub.shortlist.map((c) => (
+                <label className="check" key={c.id} style={{ marginBlock: '0.6rem' }}>
+                  <input type="checkbox" checked={picked.includes(c.id)}
+                    onChange={(e) => setPicked(e.target.checked ? [...picked, c.id] : picked.filter((p) => p !== c.id))} />
+                  <span><strong>{c.name}</strong> · {c.institution} · match {c.score} · load {c.workload}<br />{c.domains.join(', ')}</span>
+                </label>
+              ))}
+
+              <div className="field">
+                <label htmlFor="reason">Reason (recorded in the audit log)</label>
+                <textarea id="reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+              </div>
+              {error && <p className="error-text" role="alert">{error}</p>}
+
+              <div className="actions">
+                {gate && isFlag && <>
+                  <button className="btn btn-accent" disabled={busy || noReason} onClick={() => act(() => decide(sub.id, gate, { action: 'override', reason }))}>Override and continue</button>
+                  <button className="btn btn-ghost" disabled={busy || noReason} onClick={() => act(() => decide(sub.id, gate, { action: 'approve', reason }))}>Confirm desk reject</button>
+                </>}
+                {gate === 'classification' && (
+                  <button className="btn btn-accent" disabled={busy || !domains.trim()}
+                    onClick={() => act(() => decide(sub.id, gate, { action: 'approve', reason, subdomains: domains.split(',') }))}>Accept labels</button>
+                )}
+                {gate === 'reviewers' && (
+                  <button className="btn btn-accent" disabled={busy || !picked.length}
+                    onClick={() => act(() => decide(sub.id, gate, { action: 'approve', reason, reviewerIds: picked }))}>Approve shortlist and invite</button>
+                )}
+                {gate && <button className="btn btn-ghost" disabled={busy || noReason} onClick={() => act(() => decide(sub.id, gate, { action: 'rerun', reason }))}>Re-run stage</button>}
+                {sub.state === 'AWAITING_DECISION' && (['accept', 'revise', 'reject'] as const).map((d) => (
+                  <button key={d} className="btn btn-ghost" disabled={busy || noReason} onClick={() => act(() => finalDecision(sub.id, d, reason))}>{d[0].toUpperCase() + d.slice(1)}</button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {sub.assignments.length > 0 && (
+            <section className="card">
+              <div className="run-head"><h3>Review status</h3></div>
+              <p className="cell-sub">Buttons simulate reviewer responses until the reviewer portal exists. At most two are invited first; a decline invites the next.</p>
+              {!gate && sub.state !== 'AWAITING_DECISION' && error && <p className="error-text" role="alert">{error}</p>}
+              {sub.assignments.map((a) => (
+                <div className="run-head" key={a.reviewerId} style={{ marginTop: '0.8rem' }}>
+                  <span><strong>{a.name}</strong> · {a.status}</span>
+                  {sub.state === 'IN_REVIEW' && <span className="actions" style={{ marginTop: 0 }}>
+                    {a.status === 'invited' && <>
+                      <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(() => respondAssignment(sub.id, a.reviewerId, 'accepted'))}>Accept</button>
+                      <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(() => respondAssignment(sub.id, a.reviewerId, 'declined'))}>Decline</button>
+                    </>}
+                    {a.status === 'accepted' && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(() => respondAssignment(sub.id, a.reviewerId, 'completed'))}>Submit review</button>}
+                  </span>}
+                </div>
+              ))}
+            </section>
+          )}
+        </div>
+
+        <aside className="aside">
+          <div className="aside-card">
+            <h3>Pipeline</h3>
+            <Pipeline state={sub.state} rejectedAt={rejectedStage(sub.runs)} />
+            {sub.decision && <p>Decision: <strong>{sub.decision}</strong></p>}
+          </div>
+          <div className="aside-card">
+            <h3>Audit trail</h3>
+            <ul className="audit">
+              {[...sub.audit].reverse().map((a, i) => (
+                <li key={i}><strong>{a.actor}</strong> · {a.event}
+                  {a.detail && <div className="cell-sub">{a.detail}</div>}
+                  <div className="cell-sub">{new Date(a.ts).toLocaleString('en-GB')}</div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </>
+  )
+}

@@ -8,6 +8,8 @@ import MySubmissions from './pages/author/MySubmissions'
 import Submit from './pages/author/Submit'
 import Overview from './pages/admin/Overview'
 import Articles from './pages/admin/Articles'
+import ArticleDetail from './pages/admin/ArticleDetail'
+import Queue from './pages/admin/Queue'
 import Users from './pages/admin/Users'
 import Reviewers from './pages/admin/Reviewers'
 import ComingSoon from './pages/reviewer/ComingSoon'
@@ -31,6 +33,8 @@ export default function App() {
       <Route path="/admin" element={<Guard role="admin"><AppShell /></Guard>}>
         <Route index element={<Overview />} />
         <Route path="articles" element={<Articles />} />
+        <Route path="articles/:id" element={<ArticleDetail />} />
+        <Route path="queue" element={<Queue />} />
         <Route path="users" element={<Users />} />
         <Route path="reviewers" element={<Reviewers />} />
       </Route>

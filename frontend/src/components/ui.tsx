@@ -12,13 +12,12 @@ export function BrandMark() {
 
 const STATE_META: Record<SubmissionState, { label: string; tone: 'ok' | 'bad' | 'wait' }> = {
   SUBMITTED: { label: 'Submitted', tone: 'wait' },
-  EXTRACTING: { label: 'Extracting', tone: 'wait' },
-  SCOPE_CHECK: { label: 'Scope check', tone: 'wait' },
   SCOPE_FLAGGED: { label: 'Scope flagged', tone: 'bad' },
-  PLAGIARISM_CHECK: { label: 'Plagiarism check', tone: 'wait' },
-  CLASSIFYING: { label: 'Classifying', tone: 'wait' },
-  REVIEWER_RANKING: { label: 'Matching reviewers', tone: 'wait' },
+  PLAGIARISM_FLAGGED: { label: 'Similarity flagged', tone: 'bad' },
+  CLASSIFICATION_REVIEW: { label: 'Label review', tone: 'wait' },
+  SHORTLIST_PENDING: { label: 'Shortlist pending', tone: 'wait' },
   IN_REVIEW: { label: 'In review', tone: 'ok' },
+  AWAITING_DECISION: { label: 'Awaiting decision', tone: 'wait' },
   DESK_REJECTED: { label: 'Desk rejected', tone: 'bad' },
   DECIDED: { label: 'Decided', tone: 'ok' },
 }
@@ -28,23 +27,36 @@ export function StatusBadge({ state }: { state: SubmissionState }) {
   return <span className={`verdict verdict-${m.tone}`}>{m.label}</span>
 }
 export const stateLabel = (s: SubmissionState) => STATE_META[s].label
-export const ALL_STATES = Object.keys(STATE_META) as SubmissionState[]
 
-// Pipeline stages from Fig. 1, and how far a given state has progressed.
-const STAGES = ['Ingestion', 'Scope matcher', 'Plagiarism', 'Classifier', 'Reviewer matcher', 'In review'] as const
-const PROGRESS: Record<SubmissionState, { done: number; fail?: boolean }> = {
-  SUBMITTED: { done: 0 }, EXTRACTING: { done: 0 }, SCOPE_CHECK: { done: 1 },
-  SCOPE_FLAGGED: { done: 1, fail: true }, PLAGIARISM_CHECK: { done: 2 }, CLASSIFYING: { done: 3 },
-  REVIEWER_RANKING: { done: 4 }, IN_REVIEW: { done: 5 }, DESK_REJECTED: { done: 1, fail: true }, DECIDED: { done: 6 },
+export const NEEDS_EDITOR: SubmissionState[] =
+  ['SCOPE_FLAGGED', 'PLAGIARISM_FLAGGED', 'CLASSIFICATION_REVIEW', 'SHORTLIST_PENDING', 'AWAITING_DECISION']
+
+// Authors see progress, not internal flags.
+const AUTHOR_LABEL: Partial<Record<SubmissionState, string>> = {
+  SCOPE_FLAGGED: 'With editor', PLAGIARISM_FLAGGED: 'With editor', CLASSIFICATION_REVIEW: 'With editor',
+  SHORTLIST_PENDING: 'With editor', AWAITING_DECISION: 'Awaiting decision',
+}
+export function AuthorBadge({ state }: { state: SubmissionState }) {
+  const label = AUTHOR_LABEL[state]
+  return label ? <span className="verdict verdict-wait">{label}</span> : <StatusBadge state={state} />
 }
 
-export function Pipeline({ state }: { state: SubmissionState }) {
-  const p = PROGRESS[state]
+// Pipeline stages from Fig. 1, and how far a given state has progressed.
+const STAGES = ['Ingestion', 'Scope matcher', 'Plagiarism Agent', 'Classification Agent', 'Reviewer Agent', 'In review'] as const
+const PROGRESS: Record<SubmissionState, number> = {
+  SUBMITTED: 0, SCOPE_FLAGGED: 1, PLAGIARISM_FLAGGED: 2, CLASSIFICATION_REVIEW: 3,
+  SHORTLIST_PENDING: 4, IN_REVIEW: 5, AWAITING_DECISION: 6, DESK_REJECTED: 1, DECIDED: 6,
+}
+
+export function Pipeline({ state, rejectedAt }: { state: SubmissionState; rejectedAt?: number }) {
+  const done = state === 'DESK_REJECTED' ? rejectedAt ?? 1 : PROGRESS[state]
   return (
     <ol className="pipeline">
       {STAGES.map((name, i) => {
-        const cls = i < p.done ? 'stage-done' : i === p.done ? (p.fail ? 'stage-fail' : 'stage-active') : 'stage-idle'
-        const where = i < p.done ? 'Complete' : i === p.done ? (p.fail ? 'Awaiting editor' : 'In progress') : 'Pending'
+        const fail = state === 'DESK_REJECTED'
+        const waiting = NEEDS_EDITOR.includes(state)
+        const cls = i < done ? 'stage-done' : i === done ? (fail ? 'stage-fail' : 'stage-active') : 'stage-idle'
+        const where = i < done ? 'Complete' : i === done ? (fail ? 'Rejected' : waiting ? 'With editor' : 'In progress') : 'Pending'
         return (
           <li key={name} className={`stage ${cls}`}>
             <span className="dot" />
@@ -56,6 +68,9 @@ export function Pipeline({ state }: { state: SubmissionState }) {
     </ol>
   )
 }
+
+// A desk reject can come from the scope or the similarity gate.
+export const rejectedStage = (runs: { stage: string }[]) => (runs.some((r) => r.stage === 'plagiarism') ? 2 : 1)
 
 export function Empty({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return <div className="empty">{icon}<p>{children}</p></div>

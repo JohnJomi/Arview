@@ -55,7 +55,7 @@ export default function Submit() {
           <CheckCircle2 className="banner-icon" color="var(--lime-deep)" />
           <div>
             <h3>Manuscript received</h3>
-            <p>"{done.title}" is in the queue. Ingestion and scope screening start next, and you can follow progress in My submissions.</p>
+            <p>"{done.title}" has been received and screened. An editor reviews the results, and you can follow progress in My submissions.</p>
           </div>
         </div>
         <div className="hero-actions">
