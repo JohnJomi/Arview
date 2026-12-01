@@ -1,13 +1,17 @@
 """Workflow state machine and mock stages/agents (architecture.md §7-8).
 
-Scores are deterministic stand-ins, not model output. Phrases in the title or
-abstract steer a submission into a human checkpoint so each branch can be shown.
+The scope stage runs text rules on the extracted PDF (see scope.py). The other
+stages use deterministic stand-in scores, and phrases in the title or abstract
+steer them into a human checkpoint so each branch can be shown.
 Agents only recommend: every flagged state needs an editor action to leave.
 """
 import hashlib
 from datetime import datetime, timezone
 
+from . import scope
+
 MODEL = "mock-0.1"
+TEXTS: dict[str, str] = {}  # submission id -> extracted text; never sent to clients
 STAGES = ["scope", "plagiarism", "classification", "reviewers"]
 
 # The state in which each stage waits for the editor.
@@ -18,7 +22,6 @@ GATE = {
     "SHORTLIST_PENDING": "reviewers",
 }
 
-SCOPE_TRIGGERS = ("conceptual", "theoretical framework", "classroom", "teaching")
 SIMILARITY_TRIGGERS = ("replication", "our earlier", "extends our")
 LOW_CONSENSUS_TRIGGERS = ("interdisciplinary", "cross-disciplinary")
 
@@ -53,24 +56,19 @@ def audit(sub: dict, actor: str, event: str, detail: str = "") -> None:
     sub["audit"].append({"ts": now(), "actor": actor, "event": event, "detail": detail})
 
 
-def _record(sub, stage, actor, score, flagged, summary, tools, evidence):
+def _record(sub, stage, actor, score, flagged, summary, tools, evidence, model=MODEL):
     sub["runs"].append({
         "stage": stage, "score": score, "flagged": flagged, "summary": summary,
-        "tools": tools, "evidence": evidence, "modelVersion": MODEL, "ts": now(),
+        "tools": tools, "evidence": evidence, "modelVersion": model, "ts": now(),
     })
     audit(sub, actor, f"{stage}: {'escalated to editor' if flagged else 'passed'}", summary)
 
 
 def run_scope(sub) -> bool:
-    flagged = _has(sub, SCOPE_TRIGGERS)
-    score = _score(sub, "scope", 0.31, 0.52) if flagged else _score(sub, "scope", 0.74, 0.92)
-    _record(sub, "scope", "Scope matcher", score, flagged,
-            "Recommend OUT_OF_SCOPE: looks conceptual or education-focused" if flagged
-            else "Recommend IN_SCOPE",
-            ["SPECTER2 similarity", "type-fit rules"],
-            [f"Similarity to journal scope profile: {score}",
-             "Type-fit: no empirical data signal" if flagged else "Type-fit: methods and results signals present"])
-    return flagged
+    r = scope.assess(sub["title"], sub["abstract"], TEXTS[sub["id"]])
+    _record(sub, "scope", "Scope matcher", r["score"], r["flagged"], r["summary"],
+            ["PDF text extraction", "AMJ scope rules"], r["evidence"], model="amj-rules-0.1")
+    return r["flagged"]
 
 
 def run_plagiarism(sub) -> bool:

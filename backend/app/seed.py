@@ -20,15 +20,26 @@ SEED = [
 ]
 
 
+# Seed papers have no PDF, so they get stand-in text for the scope rules.
+EMPIRICAL_BODY = """Theory and hypotheses
+Management theory suggests these relationships in organizations, teams and firms.
+Methods
+We surveyed employees and managers; participants formed the sample (N = 200).
+Results
+The hypotheses were supported."""
+
+
 def build() -> dict:
     subs = {}
     for sid, author, inst, created, file, size, title, abstract, keywords in SEED:
-        sub = new_submission(sid, author, inst, title, abstract, keywords, file, size, created)
+        body = f"{title}\n{abstract}" if sid == "s3" else f"{title}\n{abstract}\n{EMPIRICAL_BODY}"
+        sub = new_submission(sid, author, inst, title, abstract, keywords, file, size, body, created)
         subs[sid] = sub
     return subs
 
 
-def new_submission(sid, author, inst, title, abstract, keywords, file, size, created=None) -> dict:
+def new_submission(sid, author, inst, title, abstract, keywords, file, size, text, created=None) -> dict:
+    pipeline.TEXTS[sid] = text
     sub = {"id": sid, "journalId": "amj", "authorId": author, "institution": inst, "title": title,
            "abstract": abstract, "keywords": keywords, "fileName": file, "fileSize": size,
            "createdAt": created or pipeline.now(), "state": "SUBMITTED",

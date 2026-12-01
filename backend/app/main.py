@@ -1,7 +1,7 @@
 """FastAPI gateway (architecture.md §10).
 
 Phase 1 limits: in-memory store (restart resets), demo accounts only (auth.py),
-PDF bytes are checked and discarded, stages are mocks.
+only extracted PDF text is kept, stages other than scope are mocks.
 """
 import uuid
 from typing import Literal, Optional
@@ -9,7 +9,7 @@ from typing import Literal, Optional
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from . import auth, pipeline, seed
+from . import auth, pipeline, scope, seed
 
 app = FastAPI(title="Journal Review API")
 db: dict = seed.build()
@@ -69,9 +69,13 @@ async def create_submission(
         raise HTTPException(422, "File is not a PDF")
     if not title.strip() or not abstract.strip():
         raise HTTPException(422, "Title and abstract are required")
+    try:
+        text = scope.extract_text(data)
+    except scope.ExtractionError as exc:
+        raise HTTPException(422, str(exc))
     sub = seed.new_submission(
         f"s-{uuid.uuid4().hex[:8]}", user["id"], user["institution"], title.strip(), abstract.strip(),
-        [k.strip() for k in keywords.split(",") if k.strip()], file.filename, len(data))
+        [k.strip() for k in keywords.split(",") if k.strip()], file.filename, len(data), text)
     db[sub["id"]] = sub
     return author_view(sub)
 
