@@ -1,0 +1,179 @@
+"""FastAPI gateway (architecture.md §10).
+
+Phase 1 limits: in-memory store (restart resets), demo accounts only (auth.py),
+PDF bytes are checked and discarded, stages are mocks.
+"""
+import uuid
+from typing import Literal, Optional
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel
+
+from . import auth, pipeline, seed
+
+app = FastAPI(title="Journal Review API")
+db: dict = seed.build()
+MAX_BYTES = 20 * 1024 * 1024
+editor = [Depends(auth.require("admin"))]
+
+
+class Login(BaseModel):
+    email: str
+    password: str
+
+
+@app.post("/api/auth/login")
+def log_in(body: Login):
+    return auth.login(body.email, body.password)
+
+
+def get(sid: str) -> dict:
+    if sid not in db:
+        raise HTTPException(404, "Submission not found")
+    return db[sid]
+
+
+def author_view(sub: dict) -> dict:
+    """No reviewer names, scores or audit trail: authors always get this shape."""
+    return {**sub, "runs": [{"stage": r["stage"]} for r in sub["runs"]],
+            "audit": [], "shortlist": [], "assignments": []}
+
+
+@app.get("/api/submissions")
+def list_submissions(user: dict = Depends(auth.require("author", "admin"))):
+    subs = sorted(db.values(), key=lambda s: s["createdAt"], reverse=True)
+    if user["role"] == "admin":
+        return subs
+    return [author_view(s) for s in subs if s["authorId"] == user["id"]]
+
+
+@app.get("/api/submissions/{sid}")
+def get_submission(sid: str, user: dict = Depends(auth.require("author", "admin"))):
+    if user["role"] == "admin":
+        return get(sid)
+    sub = db.get(sid)
+    if not sub or sub["authorId"] != user["id"]:
+        raise HTTPException(404, "Submission not found")  # same answer, so ids are not confirmed
+    return author_view(sub)
+
+
+@app.post("/api/submissions", status_code=201)
+async def create_submission(
+    title: str = Form(...), abstract: str = Form(...), keywords: str = Form(""),
+    file: UploadFile = File(...), user: dict = Depends(auth.require("author")),
+):
+    data = await file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "File is larger than 20 MB")
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(422, "File is not a PDF")
+    if not title.strip() or not abstract.strip():
+        raise HTTPException(422, "Title and abstract are required")
+    sub = seed.new_submission(
+        f"s-{uuid.uuid4().hex[:8]}", user["id"], user["institution"], title.strip(), abstract.strip(),
+        [k.strip() for k in keywords.split(",") if k.strip()], file.filename, len(data))
+    db[sub["id"]] = sub
+    return author_view(sub)
+
+
+class Decision(BaseModel):
+    action: Literal["approve", "override", "rerun"]
+    reason: str = ""
+    subdomains: Optional[list[str]] = None
+    reviewerIds: Optional[list[str]] = None
+
+
+@app.post("/api/submissions/{sid}/stages/{stage}/decision", dependencies=editor)
+def decide(sid: str, stage: str, d: Decision):
+    """scope/plagiarism: approve = confirm the flag (desk reject), override = continue.
+    classification/reviewers: approve = accept (optionally edited) and continue."""
+    sub = get(sid)
+    if pipeline.GATE.get(sub["state"]) != stage:
+        raise HTTPException(409, f"Submission is not waiting on the {stage} stage")
+    reason = d.reason.strip()
+    flag_gate = stage in ("scope", "plagiarism")
+    if (d.action != "approve" or flag_gate) and not reason:
+        raise HTTPException(422, "A reason is required")
+    if d.action == "override" and not flag_gate:
+        raise HTTPException(422, "Edit the values and approve instead of overriding")
+
+    if d.reviewerIds is not None and not (stage == "reviewers" and d.action == "approve"):
+        raise HTTPException(422, "reviewerIds only applies when approving a shortlist")
+    if d.subdomains is not None and not (stage == "classification" and d.action == "approve"):
+        raise HTTPException(422, "subdomains only applies when accepting labels")
+
+    # Validate everything before writing, so a rejected request leaves no audit entry.
+    chosen = []
+    if stage == "reviewers" and d.action == "approve":
+        wanted = set(d.reviewerIds or [])
+        chosen = [r for r in sub["shortlist"] if r["id"] in wanted]
+        if not chosen or len(chosen) != len(wanted):
+            raise HTTPException(422, "Choose at least one reviewer from the shortlist")
+    labels = [x.strip() for x in d.subdomains or [] if x.strip()]
+    if stage == "classification" and d.action == "approve" and d.subdomains is not None and not labels:
+        raise HTTPException(422, "At least one subdomain is required")
+
+    pipeline.audit(sub, "Editor", f"{stage}: {d.action}", reason)
+    if d.action == "rerun":
+        pipeline.advance(sub, stage)
+    elif flag_gate:
+        if d.action == "approve":
+            sub["state"] = "DESK_REJECTED"
+        else:
+            pipeline.advance(sub, pipeline.STAGES[pipeline.STAGES.index(stage) + 1])
+    elif stage == "classification":
+        if labels and labels != sub["labels"]["subdomains"]:
+            pipeline.audit(sub, "Editor", "labels corrected",
+                           f"{', '.join(sub['labels']['subdomains'])} -> {', '.join(labels)}")
+            sub["labels"]["subdomains"] = labels
+        pipeline.advance(sub, "reviewers")
+    else:
+        sub["shortlist"] = chosen
+        sub["state"] = "IN_REVIEW"
+        # A reviewer who declined earlier can be chosen again; the audit log keeps the history.
+        sub["assignments"] = [a for a in sub["assignments"] if a["reviewerId"] not in wanted]
+        for _ in range(min(2, len(chosen))):
+            pipeline.invite_next(sub)
+    return sub
+
+
+class Response(BaseModel):
+    status: Literal["accepted", "declined", "completed"]
+
+
+@app.post("/api/submissions/{sid}/assignments/{reviewer_id}", dependencies=editor)
+def reviewer_response(sid: str, reviewer_id: str, r: Response):
+    """Stands in for the reviewer portal so the agent's replace loop can be shown."""
+    sub = get(sid)
+    a = next((a for a in sub["assignments"] if a["reviewerId"] == reviewer_id), None)
+    allowed = {"invited": ("accepted", "declined"), "accepted": ("completed",)}
+    if sub["state"] != "IN_REVIEW" or not a or r.status not in allowed.get(a["status"], ()):
+        raise HTTPException(409, "That response is not valid now")
+    a["status"] = r.status
+    pipeline.audit(sub, a["name"], f"review {r.status} (simulated)")
+    if r.status == "declined":
+        pipeline.invite_next(sub)
+    live = [x["status"] for x in sub["assignments"] if x["status"] != "declined"]
+    if not live:
+        # Nobody left on the approved list: hand it back to the editor with a fresh ranking.
+        pipeline.advance(sub, "reviewers")
+    elif all(s == "completed" for s in live):
+        sub["state"] = "AWAITING_DECISION"
+    return sub
+
+
+class Final(BaseModel):
+    decision: Literal["accept", "revise", "reject"]
+    reason: str
+
+
+@app.post("/api/submissions/{sid}/final-decision", dependencies=editor)
+def final_decision(sid: str, f: Final):
+    sub = get(sid)
+    if sub["state"] != "AWAITING_DECISION":
+        raise HTTPException(409, "Reviews are not complete")
+    if not f.reason.strip():
+        raise HTTPException(422, "A reason is required")
+    sub["state"], sub["decision"] = "DECIDED", f.decision
+    pipeline.audit(sub, "Editor", f"final decision: {f.decision}", f.reason.strip())
+    return sub

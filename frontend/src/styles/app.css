@@ -100,3 +100,20 @@ textarea:focus { outline: none; border-color: var(--ink); background: var(--card
 @keyframes fade { from { opacity: 0 } }
 @keyframes slide { from { transform: translateX(24px); opacity: 0 } }
 .section-gap { margin-top: 2rem; }
+
+/* Editor console */
+.stack { display: grid; gap: 1.25rem; align-content: start; }
+.run-head { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.6rem; }
+.run-head h3 { font-size: var(--t-h3); text-transform: capitalize; }
+.evidence { font-size: var(--t-small); color: var(--ink-soft); margin: 0.6rem 0; padding-left: 1.1rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+.audit { list-style: none; padding: 0; margin: 0; font-size: 0.8125rem; }
+.audit li { padding: 0.55rem 0; border-top: 1px solid var(--line); }
+.queue-tabs { margin-bottom: 1.25rem; flex-wrap: wrap; }
+
+/* Header: keep labels on one line; wrap whole groups on narrow screens */
+.topbar .nav { flex-wrap: wrap; }
+.topbar .brand, .topbar .topnav a, .topbar .btn-sm { white-space: nowrap; }
+.topbar .nav-right { margin-left: auto; }
+.topbar:has(.topnav a:nth-child(5)) .brand-journal { display: none; }  /* no room beside five links */
+@media (max-width: 900px) { .topbar .topnav { order: 3; width: 100%; } }

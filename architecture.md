@@ -1,6 +1,8 @@
 # Journal Review Automation System: Architecture
 
-Status: draft v1, based on System Architecture v2 and Process Flow v2 diagrams
+Status: draft, updated for the System Architecture v4 and Process Flow v4 diagrams in `Docs/`
+
+**v4 change (takes precedence over the text below where they differ).** Stages 2 to 4 are agents that run locally on rules and scores: the Plagiarism Agent (tool choice, adjusted score), the Classification Agent (adaptive model calls, consensus) and the Reviewer Agent (rank, invite, replace, remind). Agents escalate to the editor, every agent action is audited, and humans keep every gate. Sections 1 to 17 still describe the v2 design.
 Reference journal for the first build: *Academy of Management Journal* (AMJ)
 Scope of this document: how the system is built (components, stack, data flow, data model, human-override design). It does not cover UI visual design.
 

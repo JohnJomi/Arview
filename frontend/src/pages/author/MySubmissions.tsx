@@ -1,19 +1,19 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FileText, Plus } from 'lucide-react'
-import { getSubmissions } from '../../lib/api'
-import { useAuth } from '../../lib/auth'
-import type { Submission } from '../../data/seed'
-import { Empty, Pipeline, StatusBadge, fmtDate, fmtSize } from '../../components/ui'
+import { getMySubmissions } from '../../lib/api'
+import type { AuthorSubmission } from '../../data/seed'
+import { Empty, AuthorBadge, Pipeline, fmtDate, fmtSize, rejectedStage } from '../../components/ui'
 
 export default function MySubmissions() {
-  const { user } = useAuth()
-  const [subs, setSubs] = useState<Submission[] | null>(null)
+  const [subs, setSubs] = useState<AuthorSubmission[] | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    getSubmissions(user!.id).then((s) => { setSubs(s); setSelected(s[0]?.id ?? null) })
-  }, [user])
+    getMySubmissions().then((s) => { setSubs(s); setSelected(s[0]?.id ?? null) })
+      .catch((e: Error) => setError(e.message))
+  }, [])
 
   const active = subs?.find((s) => s.id === selected)
 
@@ -29,7 +29,7 @@ export default function MySubmissions() {
 
       <div className="work">
         <section className="card">
-          {subs === null ? <p className="muted">Loading…</p> : subs.length === 0 ? (
+          {error ? <p className="error-text" role="alert">{error}</p> : subs === null ? <p className="muted">Loading…</p> : subs.length === 0 ? (
             <Empty icon={<FileText />}>You haven't submitted anything yet. Upload your first manuscript to get started.</Empty>
           ) : (
             <div className="table-wrap">
@@ -40,7 +40,7 @@ export default function MySubmissions() {
                     <tr key={s.id} className={`clickable ${s.id === selected ? 'selected' : ''}`} onClick={() => setSelected(s.id)}>
                       <td><div className="cell-title">{s.title}</div><div className="cell-sub">{s.fileName} · {fmtSize(s.fileSize)}</div></td>
                       <td>{fmtDate(s.createdAt)}</td>
-                      <td><StatusBadge state={s.state} /></td>
+                      <td><AuthorBadge state={s.state} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -52,7 +52,7 @@ export default function MySubmissions() {
         <aside className="aside">
           <div className="aside-card">
             <h3>Pipeline progress</h3>
-            {active ? <Pipeline state={active.state} /> : <p className="muted" style={{ fontSize: 'var(--t-small)' }}>Select a submission to see its progress.</p>}
+            {active ? <Pipeline state={active.state} rejectedAt={rejectedStage(active.runs)} /> : <p className="muted" style={{ fontSize: 'var(--t-small)' }}>Select a submission to see its progress.</p>}
           </div>
           <div className="aside-card">
             <h3>How review works</h3>

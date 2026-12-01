@@ -2,15 +2,30 @@ export type Role = 'author' | 'reviewer' | 'admin'
 
 export type SubmissionState =
   | 'SUBMITTED'
-  | 'EXTRACTING'
-  | 'SCOPE_CHECK'
   | 'SCOPE_FLAGGED'
-  | 'PLAGIARISM_CHECK'
-  | 'CLASSIFYING'
-  | 'REVIEWER_RANKING'
+  | 'PLAGIARISM_FLAGGED'
+  | 'CLASSIFICATION_REVIEW'
+  | 'SHORTLIST_PENDING'
   | 'IN_REVIEW'
+  | 'AWAITING_DECISION'
   | 'DESK_REJECTED'
   | 'DECIDED'
+
+export type Stage = 'scope' | 'plagiarism' | 'classification' | 'reviewers'
+
+export interface PipelineRun {
+  stage: Stage
+  score: number | null
+  flagged: boolean
+  summary: string
+  tools: string[]
+  evidence: string[]
+  modelVersion: string
+  ts: string
+}
+export interface AuditEntry { ts: string; actor: string; event: string; detail: string }
+export interface Candidate { id: string; name: string; institution: string; domains: string[]; score: number; workload: string }
+export interface Assignment { reviewerId: string; name: string; status: 'invited' | 'accepted' | 'declined' | 'completed' }
 
 export interface User {
   id: string
@@ -35,6 +50,7 @@ export interface Reviewer {
 export interface Submission {
   id: string
   journalId: string
+  institution: string
   authorId: string
   title: string
   abstract: string
@@ -43,12 +59,19 @@ export interface Submission {
   fileSize: number
   state: SubmissionState
   createdAt: string
+  runs: PipelineRun[]
+  audit: AuditEntry[]
+  shortlist: Candidate[]
+  assignments: Assignment[]
+  labels?: { subdomains: string[]; keywords: string[] }
+  decision?: 'accept' | 'revise' | 'reject'
 }
+
+// What the API returns to authors: no scores, reviewers or audit trail.
+export type AuthorSubmission = Omit<Submission, 'audit' | 'shortlist' | 'assignments' | 'runs'> & { runs: { stage: Stage }[] }
 
 export const JOURNAL = { id: 'amj', name: 'Academy of Management Journal' }
 
-// Demo credentials: shown on the login screen.
-export const DEMO_PASSWORD = 'demo123'
 
 export const USERS: User[] = [
   { id: 'u1', name: 'Priya Raman', email: 'author@demo.org', role: 'author', institution: 'IIM Bangalore', joined: '2026-08-12' },
@@ -75,42 +98,4 @@ export const REVIEWERS: Reviewer[] = [
   r('r10', 'Thomas Reed', 't.reed@mit.edu', 'MIT Sloan', ['Technology Management', 'Innovation'], 3, 4),
   r('r11', 'Grace Mbeki', 'g.mbeki@uct.ac.za', 'University of Cape Town', ['Human Resource Management', 'Diversity'], 1, 3),
   r('r12', 'Marco Bianchi', 'marco.bianchi@unibocconi.it', 'Bocconi University', ['Strategy', 'Mergers & Acquisitions'], 2, 3),
-]
-
-export const SUBMISSIONS: Submission[] = [
-  {
-    id: 's1', journalId: 'amj', authorId: 'u2',
-    title: 'Psychological Safety and Voice in Distributed Teams: A Multilevel Field Study',
-    abstract: 'Drawing on survey data from 212 teams across 14 firms, we examine how psychological safety shapes employee voice when teams work remotely.',
-    keywords: ['psychological safety', 'voice', 'remote work'],
-    fileName: 'okafor_psych_safety.pdf', fileSize: 1_840_000, state: 'IN_REVIEW', createdAt: '2026-09-14T10:20:00Z',
-  },
-  {
-    id: 's2', journalId: 'amj', authorId: 'u3',
-    title: 'Founder Identity and Pivot Decisions in Early-Stage Ventures',
-    abstract: 'Using longitudinal data on 340 Singaporean startups, we show that founder identity type predicts the timing and scope of strategic pivots.',
-    keywords: ['entrepreneurship', 'founder identity', 'pivots'],
-    fileName: 'lin_founder_identity.pdf', fileSize: 2_310_000, state: 'CLASSIFYING', createdAt: '2026-10-21T08:05:00Z',
-  },
-  {
-    id: 's3', journalId: 'amj', authorId: 'u4',
-    title: 'A Conceptual Model of Board Attention Allocation',
-    abstract: 'We develop a theoretical framework explaining how corporate boards allocate attention across competing strategic issues.',
-    keywords: ['corporate governance', 'attention', 'boards'],
-    fileName: 'becker_board_attention.pdf', fileSize: 980_000, state: 'SCOPE_FLAGGED', createdAt: '2026-10-30T15:42:00Z',
-  },
-  {
-    id: 's4', journalId: 'amj', authorId: 'u1',
-    title: 'Algorithmic Management and Gig Worker Commitment',
-    abstract: 'Across three studies with platform workers in India, we test how algorithmic control affects affective commitment and turnover intentions.',
-    keywords: ['algorithmic management', 'gig economy', 'commitment'],
-    fileName: 'raman_algorithmic_mgmt.pdf', fileSize: 1_420_000, state: 'PLAGIARISM_CHECK', createdAt: '2026-11-03T09:12:00Z',
-  },
-  {
-    id: 's5', journalId: 'amj', authorId: 'u2',
-    title: 'Teaching Strategy with Simulations: Evidence from MBA Classrooms',
-    abstract: 'We evaluate a simulation-based strategy course across four MBA cohorts and report learning outcomes.',
-    keywords: ['management education', 'simulation'],
-    fileName: 'okafor_teaching_sims.pdf', fileSize: 760_000, state: 'DESK_REJECTED', createdAt: '2026-08-29T13:00:00Z',
-  },
 ]
