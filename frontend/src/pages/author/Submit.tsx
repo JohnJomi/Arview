@@ -3,14 +3,12 @@ import type { DragEvent, FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, FileText, UploadCloud, X } from 'lucide-react'
 import { createSubmission } from '../../lib/api'
-import { useAuth } from '../../lib/auth'
 import { fmtSize } from '../../components/ui'
-import type { Submission } from '../../data/seed'
+import type { AuthorSubmission } from '../../data/seed'
 
 const MAX = 20 * 1024 * 1024
 
 export default function Submit() {
-  const { user } = useAuth()
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [over, setOver] = useState(false)
@@ -20,7 +18,7 @@ export default function Submit() {
   const [consent, setConsent] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<Submission | null>(null)
+  const [done, setDone] = useState<AuthorSubmission | null>(null)
 
   function pick(f?: File | null) {
     setError('')
@@ -39,7 +37,7 @@ export default function Submit() {
     setBusy(true)
     try {
       const sub = await createSubmission({
-        authorId: user!.id, title: title.trim(), abstract: abstract.trim(),
+        title: title.trim(), abstract: abstract.trim(),
         keywords: keywords.split(',').map((k) => k.trim()).filter(Boolean), file,
       })
       setDone(sub)
@@ -55,7 +53,7 @@ export default function Submit() {
           <CheckCircle2 className="banner-icon" color="var(--lime-deep)" />
           <div>
             <h3>Manuscript received</h3>
-            <p>"{done.title}" has been received and screened. An editor reviews the results, and you can follow progress in My submissions.</p>
+            <p>"{done.title}" has been received. Scope is checked by simple text rules; later screening results are simulated in this prototype. An editor reviews the results, and you can follow progress in My submissions.</p>
           </div>
         </div>
         <div className="hero-actions">

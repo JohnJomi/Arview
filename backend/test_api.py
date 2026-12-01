@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import main, scope, seed
+from app import auth, main, pipeline, scope, seed
 
 SAMPLES = Path(__file__).parent / "samples"
 
@@ -14,6 +14,11 @@ class Workflow(unittest.TestCase):
         main.db.clear()
         main.db.update(seed.build())
         self.c = TestClient(main.app)
+        self.c.headers.update(self.token("admin@demo.org"))
+
+    def token(self, email):
+        res = self.c.post("/api/auth/login", json={"email": email, "password": auth.PASSWORD})
+        return {"Authorization": f"Bearer {res.json()['token']}"}
 
     def decide(self, sid, stage, **body):
         return self.c.post(f"/api/submissions/{sid}/stages/{stage}/decision", json=body)
@@ -53,15 +58,46 @@ class Workflow(unittest.TestCase):
         self.c.post("/api/submissions/s2/final-decision", json={"decision": "revise", "reason": "r"})
         self.assertEqual(self.state("s2"), "DECIDED")
 
-    def test_author_view_hides_reviewers(self):
-        for s in self.c.get("/api/submissions?authorId=u2").json():
-            self.assertEqual((s["shortlist"], s["audit"]), ([], []))
+    def test_requires_sign_in(self):
+        self.c.headers.pop("Authorization")
+        self.assertEqual(self.c.get("/api/submissions").status_code, 401)
+        self.assertEqual(self.c.get("/api/submissions/s1", headers={"Authorization": "Bearer u6.9999999999.x"}).status_code, 401)
+        self.assertEqual(self.decide("s3", "scope", action="approve", reason="x").status_code, 401)
+
+    def test_author_sees_only_their_own_without_reviewers(self):
+        as_author = self.token("mei.lin@nus.edu.sg")
+        subs = self.c.get("/api/submissions", headers=as_author).json()
+        self.assertEqual([(s["id"], s["shortlist"], s["audit"]) for s in subs], [("s2", [], [])])
+        self.assertEqual(self.c.get("/api/submissions/s1", headers=as_author).status_code, 404)
+        res = self.c.post("/api/submissions/s2/final-decision", headers=as_author,
+                          json={"decision": "accept", "reason": "x"})
+        self.assertEqual(res.status_code, 403)
+
+    def test_all_declined_returns_to_editor(self):
+        ids = [r["id"] for r in main.db["s1"]["shortlist"]][:2]
+        self.decide("s1", "reviewers", action="approve", reviewerIds=ids)
+        for rid in ids:
+            self.c.post(f"/api/submissions/s1/assignments/{rid}", json={"status": "declined"})
+        self.assertEqual(self.state("s1"), "SHORTLIST_PENDING")
+        again = [r["id"] for r in main.db["s1"]["shortlist"]]
+        self.assertFalse(set(ids) & set(again))
+        self.decide("s1", "reviewers", action="approve", reviewerIds=again[:1])
+        self.assertEqual(self.state("s1"), "IN_REVIEW")
+
+    def test_conflict_check_ignores_case_and_spacing(self):
+        sub = {**main.db["s1"], "institution": "  wharton SCHOOL ", "runs": [], "audit": []}
+        pipeline.run_reviewers(sub)
+        self.assertNotIn("r1", [r["id"] for r in sub["shortlist"]])
+
+    def test_fields_for_another_stage_are_refused(self):
+        res = self.decide("s3", "scope", action="approve", reason="x", reviewerIds=["r1"])
+        self.assertEqual(res.status_code, 422)
 
     def upload(self, name, content=None):
         parts = (SAMPLES / f"{name}.txt").read_text().split("\n")
-        form = {"authorId": "u1", "title": parts[1], "abstract": parts[4]}
+        form = {"title": parts[1], "abstract": parts[4]}
         data = content if content is not None else (SAMPLES / f"{name}.pdf").read_bytes()
-        return self.c.post("/api/submissions", data=form, files={"file": ("a.pdf", data)})
+        return self.c.post("/api/submissions", headers=self.token("author@demo.org"), data=form, files={"file": ("a.pdf", data)})
 
     def test_upload_rejects_unreadable_files(self):
         for bad in (b"nope", b"%PDF-1.7"):

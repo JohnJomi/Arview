@@ -1,19 +1,30 @@
 """FastAPI gateway (architecture.md §10).
 
-Phase 1 limits: in-memory store (restart resets), no authentication or roles,
+Phase 1 limits: in-memory store (restart resets), demo accounts only (auth.py),
 only extracted PDF text is kept, stages other than scope are mocks.
 """
 import uuid
 from typing import Literal, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from . import pipeline, scope, seed
+from . import auth, pipeline, scope, seed
 
 app = FastAPI(title="Journal Review API")
 db: dict = seed.build()
 MAX_BYTES = 20 * 1024 * 1024
+editor = [Depends(auth.require("admin"))]
+
+
+class Login(BaseModel):
+    email: str
+    password: str
+
+
+@app.post("/api/auth/login")
+def log_in(body: Login):
+    return auth.login(body.email, body.password)
 
 
 def get(sid: str) -> dict:
@@ -23,27 +34,33 @@ def get(sid: str) -> dict:
 
 
 def author_view(sub: dict) -> dict:
-    """No reviewer names, scores or audit trail. Not access control: there is no auth yet."""
+    """No reviewer names, scores or audit trail: authors always get this shape."""
     return {**sub, "runs": [{"stage": r["stage"]} for r in sub["runs"]],
             "audit": [], "shortlist": [], "assignments": []}
 
 
 @app.get("/api/submissions")
-def list_submissions(authorId: Optional[str] = None):
-    subs = [s for s in db.values() if not authorId or s["authorId"] == authorId]
-    subs = sorted(subs, key=lambda s: s["createdAt"], reverse=True)
-    return [author_view(s) for s in subs] if authorId else subs
+def list_submissions(user: dict = Depends(auth.require("author", "admin"))):
+    subs = sorted(db.values(), key=lambda s: s["createdAt"], reverse=True)
+    if user["role"] == "admin":
+        return subs
+    return [author_view(s) for s in subs if s["authorId"] == user["id"]]
 
 
 @app.get("/api/submissions/{sid}")
-def get_submission(sid: str):
-    return get(sid)
+def get_submission(sid: str, user: dict = Depends(auth.require("author", "admin"))):
+    if user["role"] == "admin":
+        return get(sid)
+    sub = db.get(sid)
+    if not sub or sub["authorId"] != user["id"]:
+        raise HTTPException(404, "Submission not found")  # same answer, so ids are not confirmed
+    return author_view(sub)
 
 
 @app.post("/api/submissions", status_code=201)
 async def create_submission(
-    authorId: str = Form(...), institution: str = Form(""), title: str = Form(...),
-    abstract: str = Form(...), keywords: str = Form(""), file: UploadFile = File(...),
+    title: str = Form(...), abstract: str = Form(...), keywords: str = Form(""),
+    file: UploadFile = File(...), user: dict = Depends(auth.require("author")),
 ):
     data = await file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
@@ -57,7 +74,7 @@ async def create_submission(
     except scope.ExtractionError as exc:
         raise HTTPException(422, str(exc))
     sub = seed.new_submission(
-        f"s-{uuid.uuid4().hex[:8]}", authorId, institution, title.strip(), abstract.strip(),
+        f"s-{uuid.uuid4().hex[:8]}", user["id"], user["institution"], title.strip(), abstract.strip(),
         [k.strip() for k in keywords.split(",") if k.strip()], file.filename, len(data), text)
     db[sub["id"]] = sub
     return author_view(sub)
@@ -70,7 +87,7 @@ class Decision(BaseModel):
     reviewerIds: Optional[list[str]] = None
 
 
-@app.post("/api/submissions/{sid}/stages/{stage}/decision")
+@app.post("/api/submissions/{sid}/stages/{stage}/decision", dependencies=editor)
 def decide(sid: str, stage: str, d: Decision):
     """scope/plagiarism: approve = confirm the flag (desk reject), override = continue.
     classification/reviewers: approve = accept (optionally edited) and continue."""
@@ -83,6 +100,11 @@ def decide(sid: str, stage: str, d: Decision):
         raise HTTPException(422, "A reason is required")
     if d.action == "override" and not flag_gate:
         raise HTTPException(422, "Edit the values and approve instead of overriding")
+
+    if d.reviewerIds is not None and not (stage == "reviewers" and d.action == "approve"):
+        raise HTTPException(422, "reviewerIds only applies when approving a shortlist")
+    if d.subdomains is not None and not (stage == "classification" and d.action == "approve"):
+        raise HTTPException(422, "subdomains only applies when accepting labels")
 
     # Validate everything before writing, so a rejected request leaves no audit entry.
     chosen = []
@@ -112,6 +134,8 @@ def decide(sid: str, stage: str, d: Decision):
     else:
         sub["shortlist"] = chosen
         sub["state"] = "IN_REVIEW"
+        # A reviewer who declined earlier can be chosen again; the audit log keeps the history.
+        sub["assignments"] = [a for a in sub["assignments"] if a["reviewerId"] not in wanted]
         for _ in range(min(2, len(chosen))):
             pipeline.invite_next(sub)
     return sub
@@ -121,7 +145,7 @@ class Response(BaseModel):
     status: Literal["accepted", "declined", "completed"]
 
 
-@app.post("/api/submissions/{sid}/assignments/{reviewer_id}")
+@app.post("/api/submissions/{sid}/assignments/{reviewer_id}", dependencies=editor)
 def reviewer_response(sid: str, reviewer_id: str, r: Response):
     """Stands in for the reviewer portal so the agent's replace loop can be shown."""
     sub = get(sid)
@@ -134,7 +158,10 @@ def reviewer_response(sid: str, reviewer_id: str, r: Response):
     if r.status == "declined":
         pipeline.invite_next(sub)
     live = [x["status"] for x in sub["assignments"] if x["status"] != "declined"]
-    if live and all(s == "completed" for s in live):
+    if not live:
+        # Nobody left on the approved list: hand it back to the editor with a fresh ranking.
+        pipeline.advance(sub, "reviewers")
+    elif all(s == "completed" for s in live):
         sub["state"] = "AWAITING_DECISION"
     return sub
 
@@ -144,7 +171,7 @@ class Final(BaseModel):
     reason: str
 
 
-@app.post("/api/submissions/{sid}/final-decision")
+@app.post("/api/submissions/{sid}/final-decision", dependencies=editor)
 def final_decision(sid: str, f: Final):
     sub = get(sid)
     if sub["state"] != "AWAITING_DECISION":

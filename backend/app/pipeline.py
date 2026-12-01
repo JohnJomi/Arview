@@ -105,8 +105,12 @@ def run_classification(sub) -> bool:
 def run_reviewers(sub) -> bool:
     wanted = set(sub.get("labels", {}).get("subdomains", []))
     ranked, excluded = [], []
+    home = sub.get("institution", "").strip().casefold()
+    if not home:
+        excluded.append("No institution on file: check conflicts of interest by hand")
+    declined = {a["reviewerId"] for a in sub["assignments"] if a["status"] == "declined"}
     for rid, name, inst, domains, load, cap in REVIEWERS:
-        if inst == sub.get("institution"):
+        if home and inst.strip().casefold() == home:
             excluded.append(f"{name}: same institution (COI)")
         elif load >= cap:
             excluded.append(f"{name}: at workload cap {load}/{cap}")
@@ -114,6 +118,13 @@ def run_reviewers(sub) -> bool:
             fit = _score(sub, rid, 0.40, 0.65) + (0.30 if wanted & set(domains) else 0)
             ranked.append({"id": rid, "name": name, "institution": inst, "domains": domains,
                            "score": round(fit, 2), "workload": f"{load}/{cap}"})
+    # Offer decliners again only when nobody else is eligible.
+    fresh = [r for r in ranked if r["id"] not in declined]
+    if declined and fresh:
+        excluded += [f"{r['name']}: declined this paper" for r in ranked if r["id"] in declined]
+        ranked = fresh
+    elif declined:
+        excluded.append("Every eligible reviewer has declined: listed again for a second approach")
     sub["shortlist"] = sorted(ranked, key=lambda r: -r["score"])
     _record(sub, "reviewers", "Reviewer Agent", None, True,
             "Ranked shortlist ready; invitations wait for editor approval",
