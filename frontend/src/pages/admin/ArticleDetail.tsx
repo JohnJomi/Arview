@@ -79,6 +79,8 @@ export default function ArticleDetail() {
                 </div>
               )}
 
+              {gate === 'reviewers' && <p className="cell-sub">The first two selected, by rank, are invited now. Any others are backups, invited if someone declines.</p>}
+
               {gate === 'reviewers' && sub.shortlist.map((c) => (
                 <label className="check" key={c.id} style={{ marginBlock: '0.6rem' }}>
                   <input type="checkbox" checked={picked.includes(c.id)}

@@ -9,27 +9,19 @@ Design reference: `~/JourneReview/frontend` (v0 build; identical to `Arview/fron
 - Reviewer Agent runs an **invite → replace on decline/timeout → remind/monitor** loop and escalates overdue/conflicting reviews.
 - Editor console shows agent recommendations with approve / override / re-run per stage or agent action.
 
-## Scope of this phase (frontend-first, mock API)
-Keep the mock `lib/api.ts` pattern, so FastAPI can replace it later without UI changes.
+## Scope of this phase (as built)
+1. v4 docs copied into `Docs/`; v4 note at the top of `architecture.md`.
+2. FastAPI gateway (`backend/app/main.py`) with the state machine and mock agents in `backend/app/pipeline.py`, in memory.
+3. Demo sign-in with signed tokens and role checks (`backend/app/auth.py`).
+4. Editor queue and submission page in the admin area; the frontend calls the API through `frontend/src/lib/api.ts`.
+5. Author status view without reviewer data.
 
-1. **Copy v4 docs** into `Arview/Docs/`; update `architecture.md` header/sections for agents (short diff only).
-2. **Data model (seed.ts)**
-   - Full state machine from §8 (`*_FLAGGED`, `CLASSIFICATION_REVIEW`, `SHORTLIST_PENDING`, `INVITING`, `AWAITING_DECISION`, …).
-   - New types: `PipelineRun` (stage, status, score, evidence, toolsUsed, modelVersion), `AgentAction`, `StageDecision`, `ReviewAssignment`, `AuditEntry`.
-   - Seed runs/assignments/audit for existing submissions so every queue has data.
-3. **Mock orchestrator (`lib/pipeline.ts`)**
-   - On submit: simulate Ingestion → Scope → Plagiarism Agent → Classification Agent → Reviewer Agent rank, with deterministic mock scores, stopping at each human checkpoint.
-   - `decide(submissionId, stage, approve|override|rerun, reason)` advances state and writes audit entries.
-4. **Editor oversight console** (admin role, new `/admin/queue` + `/admin/articles/:id`)
-   - Queue tabs: Scope flags · Similarity reports · Label corrections · Shortlists · Escalations.
-   - Submission detail: stage timeline, per-stage evidence card (score, tools called, agent rationale), approve/override/re-run with required reason, audit trail.
-5. **Author**: status timeline on My Submissions (author-safe states only; no reviewer identities).
-6. **Out of this phase**: reviewer portal (stays ComingSoon), FastAPI/Postgres/Celery backend, real SPECTER2/classifier wiring (`Journal_Classifier` backend reused in phase 2).
+Not in this phase: reviewer portal, PostgreSQL/Celery, real models, user management.
 
 ## Verification
-- `npm run build` passes (tsc).
-- Manual run: author submits → item appears in editor queue → override/confirm paths all reach the expected state and appear in audit log.
+- `python -m unittest test_api` and `npm run build` pass.
+- Browser run from author upload to final decision.
 
-## Open questions for review
-- Editor = existing `admin` role, or add a separate `editor` role/login? (Plan assumes reuse admin.)
-- Start the FastAPI backend in this phase instead of mock?
+## Decisions
+- The editor uses the existing admin role.
+- The FastAPI backend started in this phase.

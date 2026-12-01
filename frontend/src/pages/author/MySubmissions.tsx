@@ -1,21 +1,19 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FileText, Plus } from 'lucide-react'
-import { getSubmissions } from '../../lib/api'
-import { useAuth } from '../../lib/auth'
-import type { Submission } from '../../data/seed'
+import { getMySubmissions } from '../../lib/api'
+import type { AuthorSubmission } from '../../data/seed'
 import { Empty, AuthorBadge, Pipeline, fmtDate, fmtSize, rejectedStage } from '../../components/ui'
 
 export default function MySubmissions() {
-  const { user } = useAuth()
-  const [subs, setSubs] = useState<Submission[] | null>(null)
+  const [subs, setSubs] = useState<AuthorSubmission[] | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    getSubmissions(user!.id).then((s) => { setSubs(s); setSelected(s[0]?.id ?? null) })
+    getMySubmissions().then((s) => { setSubs(s); setSelected(s[0]?.id ?? null) })
       .catch((e: Error) => setError(e.message))
-  }, [user])
+  }, [])
 
   const active = subs?.find((s) => s.id === selected)
 

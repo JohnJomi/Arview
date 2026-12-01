@@ -67,6 +67,9 @@ export interface Submission {
   decision?: 'accept' | 'revise' | 'reject'
 }
 
+// What the API returns to authors: no scores, reviewers or audit trail.
+export type AuthorSubmission = Omit<Submission, 'audit' | 'shortlist' | 'assignments' | 'runs'> & { runs: { stage: Stage }[] }
+
 export const JOURNAL = { id: 'amj', name: 'Academy of Management Journal' }
 
 // Demo credentials: shown on the login screen.

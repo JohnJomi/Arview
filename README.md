@@ -7,7 +7,7 @@ Design: `architecture.md`, `Docs/` (v4 diagrams). Plan: `PLAN.md`.
 ```sh
 # API (terminal 1)
 cd backend
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -c constraints.txt
 .venv/bin/uvicorn app.main:app --port 8787
 
 # Web (terminal 2)
@@ -28,5 +28,10 @@ goes straight to shortlist approval.
 
 ## Phase 1 limits
 
-Mock agents and scores, in-memory storage, no API authentication, PDFs are not stored or
-parsed, no reviewer portal (responses are simulated from the editor view).
+Mock agents and scores, in-memory storage, PDFs are not stored or parsed, no reviewer portal
+(responses are simulated from the editor view).
+
+**Do not expose the API beyond localhost.** Sign-in uses shared demo accounts and a demo
+password (set `DEMO_PASSWORD` to change it on the API), with no rate limiting or TLS. Authors
+only receive their own submissions, without reviewer data; editor actions need the admin role.
+Restarting the API signs everyone out.
