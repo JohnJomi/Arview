@@ -8,6 +8,7 @@ Design: `architecture.md`, `Docs/` (v4 diagrams). Plan: `PLAN.md`.
 # API (terminal 1)
 cd backend
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -c constraints.txt
+export DEMO_PASSWORD=...   # choose one; it is the sign-in password for the demo accounts
 .venv/bin/uvicorn app.main:app --port 8787
 
 # Web (terminal 2)
@@ -35,7 +36,7 @@ goes straight to shortlist approval.
 Mock agents and scores after scope, in-memory storage, PDFs are not stored, no reviewer portal
 (responses are simulated from the editor view).
 
-**Do not expose the API beyond localhost.** Sign-in uses shared demo accounts and a demo
-password (set `DEMO_PASSWORD` to change it on the API), with no rate limiting or TLS. Authors
+**Do not expose the API beyond localhost.** Sign-in uses demo accounts that share
+the `DEMO_PASSWORD` you set (if unset, the API logs a random one), with no rate limiting or TLS. Authors
 only receive their own submissions, without reviewer data; editor actions need the admin role.
 Restarting the API signs everyone out.

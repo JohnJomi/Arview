@@ -1,18 +1,22 @@
 """Demo authentication: signed bearer tokens and role checks.
 
-Accounts mirror the frontend demo users and share its demo password
-(override with DEMO_PASSWORD). The signing key is random per process, so a
+Accounts mirror the frontend demo users and share one password, taken from the
+DEMO_PASSWORD environment variable. No password is stored in the code: if the
+variable is unset, a random one is generated and logged at startup. The signing key is random per process, so a
 restart signs everyone out. Replace with the users table and JWT (architecture.md §10).
 """
 import hashlib
 import hmac
+import logging
 import os
 import secrets
 import time
 
 from fastapi import Depends, Header, HTTPException
 
-PASSWORD = os.environ.get("DEMO_PASSWORD", "demo123")
+PASSWORD = os.environ.get("DEMO_PASSWORD") or secrets.token_urlsafe(9)
+if not os.environ.get("DEMO_PASSWORD"):
+    logging.getLogger("uvicorn.error").warning("DEMO_PASSWORD is not set. Password for this run: %s", PASSWORD)
 SECRET = secrets.token_bytes(32)
 TTL = 8 * 3600
 

@@ -5,7 +5,6 @@ import { ArrowRight, Check } from 'lucide-react'
 import { login } from '../lib/api'
 import { homeFor, useAuth } from '../lib/auth'
 import { BrandMark } from '../components/ui'
-import { DEMO_PASSWORD } from '../data/seed'
 import type { Role } from '../data/seed'
 
 const ROLES: { id: Role; label: string; demo: string; blurb: string }[] = [
@@ -84,9 +83,10 @@ export default function Login() {
         </form>
 
         <div className="demo-creds">
-          Demo account: <code>{current.demo}</code> / <code>{DEMO_PASSWORD}</code>{' '}
+          Demo account: <code>{current.demo}</code>{' '}
           <button type="button" className="reveal" style={{ padding: '0.25rem 0.7rem', marginLeft: '0.4rem' }}
-            onClick={() => { setEmail(current.demo); setPassword(DEMO_PASSWORD) }}>Fill</button>
+            onClick={() => setEmail(current.demo)}>Fill email</button>
+          <br />The password is the one set when the API was started.
         </div>
       </section>
     </div>
