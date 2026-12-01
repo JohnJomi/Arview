@@ -1,0 +1,8 @@
+TITLE
+Lightweight Convolutional Networks for Leaf Disease Detection
+
+ABSTRACT
+We present a compact convolutional network that detects disease in photographs of crop leaves on low power devices. On a sample of 18000 images the model reaches high accuracy with few parameters.
+
+KEYWORDS
+

@@ -22,11 +22,15 @@ Tests: `cd backend && .venv/bin/pip install httpx && .venv/bin/python -m unittes
 Log in as admin and open **Editor queue**. Four seeded papers wait at the scope, similarity,
 label and shortlist gates. Restarting the API resets them.
 
-New uploads can be steered by words in the abstract: `conceptual` (scope flag),
-`replication` (similarity flag), `interdisciplinary` (label review). Otherwise the paper
+**Scope** is checked on the PDF's text: management topic, methods and results sections,
+empirical data, theory, and not conceptual or education-focused. Upload the files in
+`backend/samples/` (title and abstract are in the matching `.txt`): `01` passes, `02` and
+`03` are flagged. These are keyword rules, not a trained model.
+
+The later stages are still mocks, steered by words in the abstract: `replication` (similarity flag), `interdisciplinary` (label review). Otherwise the paper
 goes straight to shortlist approval.
 
 ## Phase 1 limits
 
-Mock agents and scores, in-memory storage, no API authentication, PDFs are not stored or
-parsed, no reviewer portal (responses are simulated from the editor view).
+Mock agents and scores after scope, in-memory storage, no API authentication, PDFs are not
+stored, no reviewer portal (responses are simulated from the editor view).

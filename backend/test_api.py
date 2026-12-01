@@ -1,9 +1,12 @@
 """Run: python -m unittest test_api (from backend/). Needs httpx for TestClient."""
 import unittest
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import main, seed
+from app import main, scope, seed
+
+SAMPLES = Path(__file__).parent / "samples"
 
 
 class Workflow(unittest.TestCase):
@@ -54,12 +57,31 @@ class Workflow(unittest.TestCase):
         for s in self.c.get("/api/submissions?authorId=u2").json():
             self.assertEqual((s["shortlist"], s["audit"]), ([], []))
 
-    def test_upload(self):
-        form = {"authorId": "u1", "title": "A field study", "abstract": "Survey data."}
-        bad = self.c.post("/api/submissions", data=form, files={"file": ("a.pdf", b"nope")})
-        self.assertEqual(bad.status_code, 422)
-        ok = self.c.post("/api/submissions", data=form, files={"file": ("a.pdf", b"%PDF-1.7")})
-        self.assertEqual(ok.json()["state"], "SHORTLIST_PENDING")
+    def upload(self, name, content=None):
+        parts = (SAMPLES / f"{name}.txt").read_text().split("\n")
+        form = {"authorId": "u1", "title": parts[1], "abstract": parts[4]}
+        data = content if content is not None else (SAMPLES / f"{name}.pdf").read_bytes()
+        return self.c.post("/api/submissions", data=form, files={"file": ("a.pdf", data)})
+
+    def test_upload_rejects_unreadable_files(self):
+        for bad in (b"nope", b"%PDF-1.7"):
+            self.assertEqual(self.upload("01_amj_fit_empirical", bad).status_code, 422)
+
+    def test_scope_on_sample_papers(self):
+        expected = {"01_amj_fit_empirical": False, "02_conceptual_management": True,
+                    "03_off_topic_empirical": True}
+        for name, flagged in expected.items():
+            sid = self.upload(name).json()["id"]
+            self.assertEqual(main.db[sid]["runs"][0]["flagged"], flagged, main.db[sid]["runs"][0]["evidence"])
+
+    def test_pasted_abstract_cannot_vouch_for_another_pdf(self):
+        title, abstract = "Employee voice in teams", "Managers and employees in firms."
+        body = scope.extract_text((SAMPLES / "03_off_topic_empirical.pdf").read_bytes())
+        self.assertTrue(scope.assess(title, abstract, body)["flagged"])
+
+    def test_education_paper_is_flagged(self):
+        body = scope.extract_text((SAMPLES / "01_amj_fit_empirical.pdf").read_bytes())
+        self.assertTrue(scope.assess("Teaching leadership in the classroom", "", body)["flagged"])
 
 
 if __name__ == "__main__":

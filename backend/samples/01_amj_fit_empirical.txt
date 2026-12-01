@@ -1,0 +1,8 @@
+TITLE
+Manager Check-ins and Employee Voice in Hybrid Teams: A Field Study
+
+ABSTRACT
+Organizations increasingly rely on hybrid teams, yet we know little about how managers keep employees speaking up. Drawing on social exchange theory, we argue that frequent manager check-ins raise psychological safety, which in turn increases employee voice. We test our hypotheses with a three-wave survey of 412 employees in 78 teams at six firms. Check-in frequency was positively related to voice through psychological safety, and the indirect effect was stronger in teams with more remote days. We discuss contributions to theory on voice and leadership.
+
+KEYWORDS
+employee voice, psychological safety, hybrid teams, leadership
