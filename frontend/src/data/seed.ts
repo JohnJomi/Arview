@@ -72,8 +72,6 @@ export type AuthorSubmission = Omit<Submission, 'audit' | 'shortlist' | 'assignm
 
 export const JOURNAL = { id: 'amj', name: 'Academy of Management Journal' }
 
-// Demo credentials: shown on the login screen.
-export const DEMO_PASSWORD = 'demo123'
 
 export const USERS: User[] = [
   { id: 'u1', name: 'Priya Raman', email: 'author@demo.org', role: 'author', institution: 'IIM Bangalore', joined: '2026-08-12' },
