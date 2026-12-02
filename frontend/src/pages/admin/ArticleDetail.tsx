@@ -61,7 +61,7 @@ export default function ArticleDetail() {
                 <h3>{r.stage}</h3>
                 <span className={`verdict verdict-${r.flagged ? 'wait' : 'ok'}`}>{r.flagged ? 'Escalated' : 'Passed'}</span>
               </div>
-              <p>{r.summary}{r.score !== null && <> · score {r.score}</>}</p>
+              <p>{r.summary}{r.score !== null && <> · {r.stage === 'scope' ? `checks passed ${Math.round(r.score * 100)}%` : `score ${r.score}`}</>}</p>
               <ul className="evidence">{r.evidence.map((e) => <li key={e}>{e}</li>)}</ul>
               <div className="chips">{r.tools.map((t) => <span className="chip" key={t}>{t}</span>)}</div>
               <p className="cell-sub" style={{ marginTop: '0.5rem' }}>{r.modelVersion}{r.stage !== 'scope' && ' (simulated score)'}</p>
