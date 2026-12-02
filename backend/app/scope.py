@@ -23,7 +23,7 @@ from . import embeddings
 log = logging.getLogger(__name__)
 JOURNAL = "amj"  # reference journal; the only profile for now
 PROFILE_DIR = Path(__file__).parent / "scope_profile"
-THRESHOLD = float(os.environ.get("SCOPE_THRESHOLD", "0.87"))  # set from calibrate_scope.py
+THRESHOLD = float(os.environ.get("SCOPE_THRESHOLD", "0.88"))  # set from calibrate_scope.py
 RULES_VERSION = "amj-rules-0.2"
 
 MIN_WORDS = 300
