@@ -1,0 +1,15 @@
+{
+  "journal": "Academy of Management Journal",
+  "note": "Reference-journal profile only. 'passages' paraphrase AMJ's published mission and aims-and-scope (architecture.md §3); replace them with the official wording once faculty confirm it. 'archive' holds real AMJ papers (title + public abstract) and starts empty: add them from the journal site, never invented ones.",
+  "passages": [
+    "Empirical research that tests, extends, or builds management theory and contributes to management practice.",
+    "Studies of management and organizations using quantitative, qualitative, or mixed methods with original data.",
+    "Research on organizational behavior: employees, leadership, teams, motivation, attitudes, and work outcomes.",
+    "Research on human resource management, careers, compensation, staffing, and employment relationships.",
+    "Research on strategic management, firm performance, competitive advantage, and corporate governance.",
+    "Research on entrepreneurship, new ventures, innovation, and technology management in organizations.",
+    "Research on organization theory, institutions, networks, and the relations between organizations and society.",
+    "Research on international business, multinational firms, and cross-cultural management."
+  ],
+  "archive": []
+}

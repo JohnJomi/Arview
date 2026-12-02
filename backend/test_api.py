@@ -120,5 +120,30 @@ class Workflow(unittest.TestCase):
         self.assertTrue(scope.assess("Teaching leadership in the classroom", "", body)["flagged"])
 
 
+    def test_specter_ranks_fit_above_off_topic(self):
+        def score(name):
+            body = scope.extract_text((SAMPLES / f"{name}.pdf").read_bytes())
+            return scope.topical_fit("", "", " ".join(body.split()[:400]))["score"]
+        try:
+            fit, off = score("01_amj_fit_empirical"), score("03_off_topic_empirical")
+        except scope.embeddings.Unavailable:
+            self.skipTest("SPECTER2 not available")
+        self.assertGreater(fit, off)
+
+    def test_keyword_fallback_when_model_missing(self):
+        def broken(*a, **k):
+            raise scope.embeddings.Unavailable("offline")
+        original = scope.topical_fit
+        scope.topical_fit = broken
+        try:
+            body = scope.extract_text((SAMPLES / "01_amj_fit_empirical.pdf").read_bytes())
+            r = scope.assess("", "", body)
+        finally:
+            scope.topical_fit = original
+        self.assertFalse(r["flagged"], r["evidence"])
+        self.assertEqual(r["model"], scope.RULES_VERSION)
+        self.assertIn("keyword fallback", r["evidence"][0])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,3 +6,4 @@ dist/
 __pycache__/
 .venv/
 .env
+backend/app/scope_profile/*.npz

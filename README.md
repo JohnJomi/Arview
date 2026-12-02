@@ -23,10 +23,14 @@ Tests: `cd backend && .venv/bin/pip install httpx && .venv/bin/python -m unittes
 Log in as admin and open **Editor queue**. Four seeded papers wait at the scope, similarity,
 label and shortlist gates. Restarting the API resets them.
 
-**Scope** is checked on the PDF's text: management topic, methods and results sections,
-empirical data, theory, and not conceptual or education-focused. Upload the files in
-`backend/samples/` (title and abstract are in the matching `.txt`): `01` passes, `02` and
-`03` are flagged. These are keyword rules, not a trained model.
+**Scope** has two parts. Topical fit is SPECTER2 similarity (run locally) to the AMJ scope
+profile in `backend/app/scope_profile/amj.json`. The default threshold is 0.85, and you can
+change it with `SCOPE_THRESHOLD`. Type fit is checked with text rules: methods and results
+sections, empirical data, theory, and not conceptual or education-focused. If the model
+can't load, topical fit falls back to keyword rules. The first run downloads about 440 MB
+of model weights. Upload the files in `backend/samples/` (title and abstract are in the
+matching `.txt`): `01` passes, `02` and `03` are flagged. To recalibrate the threshold, run
+`python samples/calibrate_scope.py`.
 
 The later stages are still mocks, steered by words in the abstract: `replication` (similarity flag), `interdisciplinary` (label review). Otherwise the paper
 goes straight to shortlist approval.

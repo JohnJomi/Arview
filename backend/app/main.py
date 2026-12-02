@@ -12,6 +12,15 @@ from pydantic import BaseModel
 from . import auth, pipeline, scope, seed
 
 app = FastAPI(title="Journal Review API")
+
+
+@app.on_event("startup")
+def warm_scope_model():
+    """Load SPECTER2 and the AMJ profile now, so the first upload is not slow."""
+    try:
+        scope.profile()
+    except Exception as exc:  # the scope stage falls back to keyword rules
+        print(f"Scope model not loaded at startup: {exc}")
 db: dict = seed.build()
 MAX_BYTES = 20 * 1024 * 1024
 editor = [Depends(auth.require("admin"))]
