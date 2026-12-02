@@ -24,7 +24,7 @@ Log in as admin and open **Editor queue**. Four seeded papers wait at the scope,
 label and shortlist gates. Restarting the API resets them.
 
 **Scope** has two parts. Topical fit is SPECTER2 similarity (run locally) to the AMJ scope
-profile in `backend/app/scope_profile/amj.json`. The default threshold is 0.85, and you can
+profile in `backend/app/scope_profile/amj.json`. The default threshold is 0.87, and you can
 change it with `SCOPE_THRESHOLD`. Type fit is checked with text rules: methods and results
 sections, empirical data, theory, and not conceptual or education-focused. If the model
 can't load, topical fit falls back to keyword rules. The first run downloads about 440 MB
