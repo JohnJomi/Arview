@@ -64,7 +64,7 @@ export default function ArticleDetail() {
               <p>{r.summary}{r.score !== null && <> · score {r.score}</>}</p>
               <ul className="evidence">{r.evidence.map((e) => <li key={e}>{e}</li>)}</ul>
               <div className="chips">{r.tools.map((t) => <span className="chip" key={t}>{t}</span>)}</div>
-              <p className="cell-sub" style={{ marginTop: '0.5rem' }}>{r.modelVersion} (simulated score)</p>
+              <p className="cell-sub" style={{ marginTop: '0.5rem' }}>{r.modelVersion}{r.stage !== 'scope' && ' (simulated score)'}</p>
             </section>
           ))}
 
