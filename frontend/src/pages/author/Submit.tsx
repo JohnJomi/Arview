@@ -53,7 +53,7 @@ export default function Submit() {
           <CheckCircle2 className="banner-icon" color="var(--lime-deep)" />
           <div>
             <h3>Manuscript received</h3>
-            <p>"{done.title}" has been received. Scope is checked by simple text rules; later screening results are simulated in this prototype. An editor reviews the results, and you can follow progress in My submissions.</p>
+            <p>"{done.title}" has been received. Scope is checked by comparing your paper with the journal's aims and past papers, plus checks on its structure; later screening results are simulated in this prototype. An editor reviews the results, and you can follow progress in My submissions.</p>
           </div>
         </div>
         <div className="hero-actions">
