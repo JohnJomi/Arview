@@ -1,0 +1,23 @@
+import { defineConfig } from '@playwright/test'
+
+// Starts the API (fresh seed data) and the Vite dev server, then drives Chromium.
+const PASSWORD = process.env.DEMO_PASSWORD ?? 'e2e-demo-password'
+process.env.DEMO_PASSWORD = PASSWORD
+
+export default defineConfig({
+  testDir: './e2e',
+  timeout: 60_000,
+  workers: 1,
+  use: { baseURL: 'http://localhost:5173', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
+  webServer: [
+    {
+      command: '.venv/bin/uvicorn app.main:app --port 8787',
+      cwd: '../backend',
+      url: 'http://127.0.0.1:8787/docs',
+      env: { DEMO_PASSWORD: PASSWORD },
+      reuseExistingServer: false,
+      timeout: 180_000,
+    },
+    { command: 'npm run dev', url: 'http://localhost:5173', reuseExistingServer: true },
+  ],
+})

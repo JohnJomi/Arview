@@ -25,3 +25,9 @@ Not in this phase: reviewer portal, PostgreSQL/Celery, real models, user managem
 ## Decisions
 - The editor uses the existing admin role.
 - The FastAPI backend started in this phase.
+
+## Reviewer portal (basic)
+
+1. Link reviewer accounts to the reviewer pool (`reviewerId`): reviewer@demo.org → r1, new reviewer2@demo.org (Amara Nwosu) → r3.
+2. `GET /api/reviewer/assignments` lists only the caller's assigned papers (no author identity); `POST /api/reviewer/assignments/{sid}` accepts / declines / completes, sharing logic with the editor's simulated response.
+3. Replace the reviewer "Coming soon" page with an Assignments page (title, abstract, status, actions).

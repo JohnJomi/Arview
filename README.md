@@ -18,6 +18,9 @@ npm install && npm run dev      # http://localhost:5173
 
 Tests: `cd backend && .venv/bin/pip install httpx && .venv/bin/python -m unittest test_api`
 
+End-to-end (Playwright, starts both servers itself; stop any API already on port 8787 first):
+`cd frontend && npx playwright install chromium && npm run e2e`
+
 ## Demo script
 
 Log in as admin and open **Editor queue**. Four seeded papers wait at the scope, similarity,
@@ -37,8 +40,11 @@ goes straight to shortlist approval.
 
 ## Phase 1 limits
 
-Mock agents and scores after scope, in-memory storage, PDFs are not stored, no reviewer portal
-(responses are simulated from the editor view).
+Mock agents and scores after scope, in-memory storage, PDFs are not stored. The reviewer portal is
+basic: reviewers with an account (`reviewer@demo.org` = Sarah Whitfield, `reviewer2@demo.org` =
+Amara Nwosu) see papers once the editor approves them on a shortlist, and can accept, decline or mark
+complete. There are no manuscript downloads or report forms yet. Responses for reviewers without an
+account are still simulated from the editor view.
 
 **Do not expose the API beyond localhost.** Sign-in uses demo accounts that share
 the `DEMO_PASSWORD` you set (if unset, the API logs a random one), with no rate limiting or TLS. Authors

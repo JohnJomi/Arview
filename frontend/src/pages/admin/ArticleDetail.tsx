@@ -119,7 +119,7 @@ export default function ArticleDetail() {
           {sub.assignments.length > 0 && (
             <section className="card">
               <div className="run-head"><h3>Review status</h3></div>
-              <p className="cell-sub">Buttons simulate reviewer responses until the reviewer portal exists. At most two are invited first; a decline invites the next.</p>
+              <p className="cell-sub">Reviewers with a portal account respond there; the buttons simulate the others. At most two are invited first; a decline invites the next.</p>
               {!gate && sub.state !== 'AWAITING_DECISION' && error && <p className="error-text" role="alert">{error}</p>}
               {sub.assignments.map((a) => (
                 <div className="run-head" key={a.reviewerId} style={{ marginTop: '0.8rem' }}>

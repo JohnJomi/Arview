@@ -34,6 +34,13 @@ export interface User {
   role: Role
   institution: string
   joined: string
+  reviewerId?: string
+}
+
+// What the API returns to a reviewer: the manuscript and their own status, never the author.
+export interface ReviewAssignment {
+  id: string; title: string; abstract: string; keywords: string[]; fileName?: string
+  createdAt: string; subdomains: string[]; status: Assignment['status']; open: boolean
 }
 
 export interface Reviewer {
@@ -78,7 +85,8 @@ export const USERS: User[] = [
   { id: 'u2', name: 'Daniel Okafor', email: 'daniel.okafor@lse.ac.uk', role: 'author', institution: 'London School of Economics', joined: '2026-09-02' },
   { id: 'u3', name: 'Mei Lin', email: 'mei.lin@nus.edu.sg', role: 'author', institution: 'National University of Singapore', joined: '2026-09-18' },
   { id: 'u4', name: 'Lucas Becker', email: 'l.becker@wu.ac.at', role: 'author', institution: 'WU Vienna', joined: '2026-10-05' },
-  { id: 'u5', name: 'Sarah Whitfield', email: 'reviewer@demo.org', role: 'reviewer', institution: 'Wharton School', joined: '2026-07-21' },
+  { id: 'u5', name: 'Sarah Whitfield', email: 'reviewer@demo.org', role: 'reviewer', institution: 'Wharton School', joined: '2026-07-21', reviewerId: 'r1' },
+  { id: 'u7', name: 'Amara Nwosu', email: 'reviewer2@demo.org', role: 'reviewer', institution: 'INSEAD', joined: '2026-07-25', reviewerId: 'r3' },
   { id: 'u6', name: 'Admin', email: 'admin@demo.org', role: 'admin', institution: 'Editorial Office', joined: '2026-07-01' },
 ]
 
@@ -88,7 +96,7 @@ const r = (id: string, name: string, email: string, institution: string, domains
 export const REVIEWERS: Reviewer[] = [
   r('r1', 'Sarah Whitfield', 'reviewer@demo.org', 'Wharton School', ['Organizational Behavior', 'Leadership'], 2, 4),
   r('r2', 'Hiroshi Tanaka', 'h.tanaka@hit-u.ac.jp', 'Hitotsubashi University', ['Strategy', 'International Business'], 3, 3),
-  r('r3', 'Amara Nwosu', 'a.nwosu@insead.edu', 'INSEAD', ['Entrepreneurship', 'Innovation'], 1, 4),
+  r('r3', 'Amara Nwosu', 'reviewer2@demo.org', 'INSEAD', ['Entrepreneurship', 'Innovation'], 1, 4),
   r('r4', 'Carlos Medina', 'cmedina@ie.edu', 'IE Business School', ['Human Resource Management'], 0, 3),
   r('r5', 'Elena Petrova', 'e.petrova@lbs.edu', 'London Business School', ['Strategy', 'Corporate Governance'], 2, 5),
   r('r6', 'James Holloway', 'jholloway@stanford.edu', 'Stanford GSB', ['Organizational Theory', 'Networks'], 4, 4),

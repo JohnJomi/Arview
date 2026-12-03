@@ -154,17 +154,14 @@ class Response(BaseModel):
     status: Literal["accepted", "declined", "completed"]
 
 
-@app.post("/api/submissions/{sid}/assignments/{reviewer_id}", dependencies=editor)
-def reviewer_response(sid: str, reviewer_id: str, r: Response):
-    """Stands in for the reviewer portal so the agent's replace loop can be shown."""
-    sub = get(sid)
+def apply_response(sub: dict, reviewer_id: str, status: str, simulated: bool) -> dict:
     a = next((a for a in sub["assignments"] if a["reviewerId"] == reviewer_id), None)
     allowed = {"invited": ("accepted", "declined"), "accepted": ("completed",)}
-    if sub["state"] != "IN_REVIEW" or not a or r.status not in allowed.get(a["status"], ()):
+    if sub["state"] != "IN_REVIEW" or not a or status not in allowed.get(a["status"], ()):
         raise HTTPException(409, "That response is not valid now")
-    a["status"] = r.status
-    pipeline.audit(sub, a["name"], f"review {r.status} (simulated)")
-    if r.status == "declined":
+    a["status"] = status
+    pipeline.audit(sub, a["name"], f"review {status}" + (" (simulated)" if simulated else ""))
+    if status == "declined":
         pipeline.invite_next(sub)
     live = [x["status"] for x in sub["assignments"] if x["status"] != "declined"]
     if not live:
@@ -173,6 +170,40 @@ def reviewer_response(sid: str, reviewer_id: str, r: Response):
     elif all(s == "completed" for s in live):
         sub["state"] = "AWAITING_DECISION"
     return sub
+
+
+@app.post("/api/submissions/{sid}/assignments/{reviewer_id}", dependencies=editor)
+def reviewer_response(sid: str, reviewer_id: str, r: Response):
+    """Lets the editor simulate a reviewer who has no portal account."""
+    return apply_response(get(sid), reviewer_id, r.status, simulated=True)
+
+
+def reviewer_view(sub: dict, rid: str) -> dict:
+    """Double-blind: the manuscript and this reviewer's own status only."""
+    mine = next(a for a in sub["assignments"] if a["reviewerId"] == rid)
+    return {"id": sub["id"], "title": sub["title"], "abstract": sub["abstract"],
+            "keywords": sub.get("keywords", []), "fileName": sub.get("fileName"),
+            "createdAt": sub["createdAt"], "subdomains": sub.get("labels", {}).get("subdomains", []),
+            "status": mine["status"], "open": sub["state"] == "IN_REVIEW"}
+
+
+def assigned(user: dict) -> list[dict]:
+    rid = user.get("reviewerId")
+    return [s for s in db.values() if any(a["reviewerId"] == rid for a in s["assignments"])]
+
+
+@app.get("/api/reviewer/assignments")
+def my_assignments(user: dict = Depends(auth.require("reviewer"))):
+    subs = sorted(assigned(user), key=lambda s: s["createdAt"], reverse=True)
+    return [reviewer_view(s, user["reviewerId"]) for s in subs]
+
+
+@app.post("/api/reviewer/assignments/{sid}")
+def respond_as_reviewer(sid: str, r: Response, user: dict = Depends(auth.require("reviewer"))):
+    sub = next((s for s in assigned(user) if s["id"] == sid), None)
+    if not sub:
+        raise HTTPException(404, "Assignment not found")
+    return reviewer_view(apply_response(sub, user["reviewerId"], r.status, simulated=False), user["reviewerId"])
 
 
 class Final(BaseModel):
