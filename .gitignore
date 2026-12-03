@@ -11,3 +11,6 @@ backend/app/scope_profile/*.npz
 test-results/
 playwright-report/
 demo/
+
+# uploaded manuscripts
+backend/storage/

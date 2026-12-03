@@ -7,3 +7,6 @@ numpy>=1.26
 torch>=2.2
 transformers>=4.40
 adapters>=1.0
+sqlalchemy>=2.0
+alembic>=1.13
+psycopg[binary]>=3.2
