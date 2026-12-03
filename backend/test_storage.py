@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import testenv  # noqa: F401  (must come before app)
 from app.storage import LocalStorage
 
 

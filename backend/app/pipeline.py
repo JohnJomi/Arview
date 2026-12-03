@@ -1,5 +1,7 @@
 """Workflow state machine and mock stages/agents (architecture.md §7-8).
 
+Works on a store.Record: the submission dict, with `.text` and the reviewer `.pool`.
+
 The scope stage runs SPECTER2 similarity plus text rules on the extracted PDF (see scope.py). The other
 stages use deterministic stand-in scores, and phrases in the title or abstract
 steer them into a human checkpoint so each branch can be shown.
@@ -11,7 +13,6 @@ from datetime import datetime, timezone
 from . import scope
 
 MODEL = "mock-0.1"
-TEXTS: dict[str, str] = {}  # submission id -> extracted text; never sent to clients
 STAGES = ["scope", "plagiarism", "classification", "reviewers"]
 
 # The state in which each stage waits for the editor.
@@ -24,18 +25,6 @@ GATE = {
 
 SIMILARITY_TRIGGERS = ("replication", "our earlier", "extends our")
 LOW_CONSENSUS_TRIGGERS = ("interdisciplinary", "cross-disciplinary")
-
-REVIEWERS = [  # id, name, institution, domains, workload, cap
-    ("r1", "Sarah Whitfield", "Wharton School", ["Organizational Behavior", "Leadership"], 2, 4),
-    ("r2", "Hiroshi Tanaka", "Hitotsubashi University", ["Strategy", "International Business"], 3, 3),
-    ("r3", "Amara Nwosu", "INSEAD", ["Entrepreneurship", "Innovation"], 1, 4),
-    ("r4", "Carlos Medina", "IE Business School", ["Human Resource Management"], 0, 3),
-    ("r5", "Elena Petrova", "London Business School", ["Strategy", "Corporate Governance"], 2, 5),
-    ("r7", "Fatima Al-Sayed", "KFUPM", ["International Business"], 1, 3),
-    ("r8", "Ravi Menon", "IIM Ahmedabad", ["Entrepreneurship", "Family Business"], 2, 4),
-    ("r11", "Grace Mbeki", "University of Cape Town", ["Human Resource Management"], 1, 3),
-]
-
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -65,7 +54,7 @@ def _record(sub, stage, actor, score, flagged, summary, tools, evidence, model=M
 
 
 def run_scope(sub) -> bool:
-    r = scope.assess(sub["title"], sub["abstract"], TEXTS[sub["id"]])
+    r = scope.assess(sub["title"], sub["abstract"], sub.text)
     _record(sub, "scope", "Scope matcher", r["score"], r["flagged"], r["summary"],
             ["PDF text extraction", "SPECTER2 topical similarity", "AMJ type-fit rules"],
             r["evidence"], model=r["model"])
@@ -110,7 +99,7 @@ def run_reviewers(sub) -> bool:
     if not home:
         excluded.append("No institution on file: check conflicts of interest by hand")
     declined = {a["reviewerId"] for a in sub["assignments"] if a["status"] == "declined"}
-    for rid, name, inst, domains, load, cap in REVIEWERS:
+    for rid, name, inst, domains, load, cap in sub.pool:
         if home and inst.strip().casefold() == home:
             excluded.append(f"{name}: same institution (COI)")
         elif load >= cap:
