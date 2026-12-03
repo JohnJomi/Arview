@@ -40,6 +40,23 @@ class Workflow(unittest.TestCase):
     def test_wrong_stage_is_refused(self):
         self.assertEqual(self.decide("s3", "plagiarism", action="override", reason="x").status_code, 409)
 
+    def test_reviewer_portal_sees_only_own_assignments(self):
+        self.decide("s2", "classification", action="approve", subdomains=["Entrepreneurship"])
+        self.assertIn("r3", [r["id"] for r in main.db["s2"]["shortlist"]])
+        self.decide("s2", "reviewers", action="approve", reviewerIds=["r3"])
+        amara, sarah = self.token("reviewer2@demo.org"), self.token("reviewer@demo.org")
+        mine = self.c.get("/api/reviewer/assignments", headers=amara).json()
+        self.assertEqual([a["id"] for a in mine], ["s2"])
+        self.assertEqual(mine[0]["status"], "invited")
+        self.assertNotIn("authorId", mine[0])
+        self.assertEqual(self.c.get("/api/reviewer/assignments", headers=sarah).json(), [])
+        self.assertEqual(self.c.post("/api/reviewer/assignments/s2", json={"status": "accepted"}, headers=sarah).status_code, 404)
+        self.assertEqual(self.c.get("/api/submissions", headers=amara).status_code, 403)
+        url = "/api/reviewer/assignments/s2"
+        self.assertEqual(self.c.post(url, json={"status": "accepted"}, headers=amara).json()["status"], "accepted")
+        self.c.post(url, json={"status": "completed"}, headers=amara)
+        self.assertEqual(self.state("s2"), "AWAITING_DECISION")
+
     def test_labels_then_full_review(self):
         self.decide("s2", "classification", action="approve", subdomains=["Entrepreneurship"])
         self.assertEqual(self.state("s2"), "SHORTLIST_PENDING")
@@ -118,6 +135,31 @@ class Workflow(unittest.TestCase):
     def test_education_paper_is_flagged(self):
         body = scope.extract_text((SAMPLES / "01_amj_fit_empirical.pdf").read_bytes())
         self.assertTrue(scope.assess("Teaching leadership in the classroom", "", body)["flagged"])
+
+
+    def test_specter_ranks_fit_above_off_topic(self):
+        def score(name):
+            body = scope.extract_text((SAMPLES / f"{name}.pdf").read_bytes())
+            return scope.topical_fit("", "", " ".join(body.split()[:400]))["score"]
+        try:
+            fit, off = score("01_amj_fit_empirical"), score("03_off_topic_empirical")
+        except scope.embeddings.Unavailable:
+            self.skipTest("SPECTER2 not available")
+        self.assertGreater(fit, off)
+
+    def test_keyword_fallback_when_model_missing(self):
+        def broken(*a, **k):
+            raise scope.embeddings.Unavailable("offline")
+        original = scope.topical_fit
+        scope.topical_fit = broken
+        try:
+            body = scope.extract_text((SAMPLES / "01_amj_fit_empirical.pdf").read_bytes())
+            r = scope.assess("", "", body)
+        finally:
+            scope.topical_fit = original
+        self.assertFalse(r["flagged"], r["evidence"])
+        self.assertEqual(r["model"], scope.RULES_VERSION)
+        self.assertIn("keyword fallback", r["evidence"][0])
 
 
 if __name__ == "__main__":

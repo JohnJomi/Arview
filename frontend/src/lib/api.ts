@@ -1,7 +1,7 @@
 // Submissions come from the FastAPI backend (/api, proxied by Vite).
 // The user and reviewer directories shown in the UI are still mock data.
 import { REVIEWERS, USERS } from '../data/seed'
-import type { AuthorSubmission, Reviewer, Role, Stage, Submission, User } from '../data/seed'
+import type { AuthorSubmission, ReviewAssignment, Reviewer, Role, Stage, Submission, User } from '../data/seed'
 
 export const TOKEN_KEY = 'jr.token.v1'
 export const SESSION_KEY = 'jr.session.v1'
@@ -63,6 +63,11 @@ export const decide = (id: string, stage: Stage, body: {
 
 export const respondAssignment = (id: string, reviewerId: string, status: 'accepted' | 'declined' | 'completed') =>
   post<Submission>(`/submissions/${id}/assignments/${reviewerId}`, { status })
+
+// Reviewer portal: only the caller's own assignments.
+export const getMyAssignments = () => request<ReviewAssignment[]>('/reviewer/assignments')
+export const respondAsReviewer = (id: string, status: 'accepted' | 'declined' | 'completed') =>
+  post<ReviewAssignment>(`/reviewer/assignments/${encodeURIComponent(id)}`, { status })
 
 export const finalDecision = (id: string, decision: 'accept' | 'revise' | 'reject', reason: string) =>
   post<Submission>(`/submissions/${id}/final-decision`, { decision, reason })

@@ -12,7 +12,7 @@ import ArticleDetail from './pages/admin/ArticleDetail'
 import Queue from './pages/admin/Queue'
 import Users from './pages/admin/Users'
 import Reviewers from './pages/admin/Reviewers'
-import ComingSoon from './pages/reviewer/ComingSoon'
+import Assignments from './pages/reviewer/Assignments'
 
 function Guard({ role, children }: { role: Role; children: ReactNode }) {
   const { user } = useAuth()
@@ -39,7 +39,7 @@ export default function App() {
         <Route path="reviewers" element={<Reviewers />} />
       </Route>
       <Route path="/reviewer" element={<Guard role="reviewer"><AppShell /></Guard>}>
-        <Route index element={<ComingSoon />} />
+        <Route index element={<Assignments />} />
       </Route>
       <Route path="*" element={<Navigate to={user ? homeFor(user.role) : '/login'} replace />} />
     </Routes>

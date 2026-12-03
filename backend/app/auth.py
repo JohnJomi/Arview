@@ -25,7 +25,8 @@ USERS = {u["id"]: u for u in [
     {"id": "u2", "name": "Daniel Okafor", "email": "daniel.okafor@lse.ac.uk", "role": "author", "institution": "London School of Economics", "joined": "2026-09-02"},
     {"id": "u3", "name": "Mei Lin", "email": "mei.lin@nus.edu.sg", "role": "author", "institution": "National University of Singapore", "joined": "2026-09-18"},
     {"id": "u4", "name": "Lucas Becker", "email": "l.becker@wu.ac.at", "role": "author", "institution": "WU Vienna", "joined": "2026-10-05"},
-    {"id": "u5", "name": "Sarah Whitfield", "email": "reviewer@demo.org", "role": "reviewer", "institution": "Wharton School", "joined": "2026-07-21"},
+    {"id": "u5", "name": "Sarah Whitfield", "email": "reviewer@demo.org", "role": "reviewer", "institution": "Wharton School", "joined": "2026-07-21", "reviewerId": "r1"},
+    {"id": "u7", "name": "Amara Nwosu", "email": "reviewer2@demo.org", "role": "reviewer", "institution": "INSEAD", "joined": "2026-07-25", "reviewerId": "r3"},
     {"id": "u6", "name": "Admin", "email": "admin@demo.org", "role": "admin", "institution": "Editorial Office", "joined": "2026-07-01"},
 ]}
 

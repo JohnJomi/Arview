@@ -1,6 +1,6 @@
 """Workflow state machine and mock stages/agents (architecture.md §7-8).
 
-The scope stage runs text rules on the extracted PDF (see scope.py). The other
+The scope stage runs SPECTER2 similarity plus text rules on the extracted PDF (see scope.py). The other
 stages use deterministic stand-in scores, and phrases in the title or abstract
 steer them into a human checkpoint so each branch can be shown.
 Agents only recommend: every flagged state needs an editor action to leave.
@@ -67,7 +67,8 @@ def _record(sub, stage, actor, score, flagged, summary, tools, evidence, model=M
 def run_scope(sub) -> bool:
     r = scope.assess(sub["title"], sub["abstract"], TEXTS[sub["id"]])
     _record(sub, "scope", "Scope matcher", r["score"], r["flagged"], r["summary"],
-            ["PDF text extraction", "AMJ scope rules"], r["evidence"], model="amj-rules-0.1")
+            ["PDF text extraction", "SPECTER2 topical similarity", "AMJ type-fit rules"],
+            r["evidence"], model=r["model"])
     return r["flagged"]
 
 

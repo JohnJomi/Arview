@@ -3,3 +3,7 @@ uvicorn>=0.28.0
 python-multipart>=0.0.34
 pydantic>=2.6.0
 PyMuPDF>=1.24.0
+numpy>=1.26
+torch>=2.2
+transformers>=4.40
+adapters>=1.0
