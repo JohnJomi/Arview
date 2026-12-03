@@ -1,12 +1,14 @@
 # Project status: Journal Review Automation System
 
-As of 2 December 2026, branch `feat/amj-scope-check`. Measured against `architecture.md`.
+As of 3 December 2026, `main` after PR #3. Measured against `architecture.md`.
 
 **In short:** the demo flow works end to end. **Release 1 is about 40% complete, with a target of 30 working days.**
 
 Release 1 covers the web app, workflow, accounts, database and file storage, the reviewer portal, email invitations and basic deployment with TLS. It does **not** include real plagiarism or classification models; those are in later releases.
 
-## Checks run today
+## Checks
+
+Run on 3 December, before PR #3 was merged, except the recording (2 December).
 
 | Check | Result |
 |---|---|
@@ -17,13 +19,13 @@ Release 1 covers the web app, workflow, accounts, database and file storage, the
 
 ## Done
 
-### Earlier work (committed)
+### App, workflow and scope check
 - React frontend: role-based sign-in, author upload and status, admin console.
 - FastAPI backend: workflow states, editor approve / override / re-run, audit log, role checks.
 - Scope check: SPECTER2 similarity to an AMJ profile (threshold 0.88) plus text rules for paper type.
 - PDF text extraction and sample manuscripts.
 
-### Reviewer portal and testing (**not committed yet**)
+### Reviewer portal and testing (merged in PR #3)
 - Reviewer Assignments page: view paper details, accept, decline, mark complete.
 - Two reviewer logins: Sarah Whitfield (`reviewer@demo.org`) and Amara Nwosu (`reviewer2@demo.org`).
 - Reviewer API that returns only the caller's papers, without author identity.
@@ -63,14 +65,13 @@ Working days for one developer using an AI coding assistant. These are rough.
 
 | # | Task | Days |
 |---|---|---:|
-| 1 | Commit and review the current work | 0.5 |
-| 2 | PostgreSQL, migrations, PDF storage | 5–7 |
-| 3 | Real accounts, password hashing, admin user and reviewer management, rate limiting | 4–6 |
-| 4 | Finish reviewer portal: download, report form, recommendation, due dates | 3–5 |
-| 5 | Editor review-status page, decision shown to authors | 2–3 |
-| 12 | Email invitations, reminders, timeouts | 3–4 |
-| 13 | Basic deployment with TLS | 2–3 |
-| | **Total** | **20–29** |
+| 1 | PostgreSQL, migrations, PDF storage | 5–7 |
+| 2 | Real accounts, password hashing, admin user and reviewer management, rate limiting | 4–6 |
+| 3 | Finish reviewer portal: download, report form, recommendation, due dates | 3–5 |
+| 4 | Editor review-status page, decision shown to authors | 2–3 |
+| 5 | Email invitations, reminders, timeouts | 3–4 |
+| 6 | Basic deployment with TLS | 2–3 |
+| | **Total** | **19–28** |
 
 The target of 30 working days leaves little spare.
 
