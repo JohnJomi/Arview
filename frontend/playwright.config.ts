@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test'
 
-// Starts the API (fresh seed data) and the Vite dev server, then drives Chromium.
+// Starts the API (on its own database, wiped and re-seeded) and the Vite dev server, then drives Chromium.
+// Needs the local database: docker compose up -d
 const PASSWORD = process.env.DEMO_PASSWORD ?? 'e2e-demo-password'
 process.env.DEMO_PASSWORD = PASSWORD
 
@@ -11,10 +12,15 @@ export default defineConfig({
   use: { baseURL: 'http://localhost:5173', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   webServer: [
     {
-      command: '.venv/bin/uvicorn app.main:app --port 8787',
+      command: '.venv/bin/python -m app.seed --reset && .venv/bin/uvicorn app.main:app --port 8787',
       cwd: '../backend',
       url: 'http://127.0.0.1:8787/docs',
-      env: { DEMO_PASSWORD: PASSWORD },
+      env: {
+        DEMO_PASSWORD: PASSWORD,
+        APP_ENV: 'test',
+        DATABASE_URL: process.env.E2E_DATABASE_URL ?? 'postgresql+psycopg://arview:arview@localhost:5433/arview_e2e',
+        STORAGE_DIR: 'storage/e2e',
+      },
       reuseExistingServer: false,
       timeout: 180_000,
     },
