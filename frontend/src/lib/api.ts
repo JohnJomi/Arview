@@ -1,14 +1,14 @@
 // Submissions come from the FastAPI backend (/api, proxied by Vite).
 // The user and reviewer directories shown in the UI are still mock data.
 import { REVIEWERS, USERS } from '../data/seed'
-import type { AuthorSubmission, ReviewAssignment, Reviewer, Role, Stage, Submission, User } from '../data/seed'
+import type { AuthorSubmission, Recommendation, ReviewAssignment, Reviewer, Role, Stage, Submission, User } from '../data/seed'
 
 export const TOKEN_KEY = 'jr.token.v1'
 export const SESSION_KEY = 'jr.session.v1'
 
 const delay = (ms = 250) => new Promise((r) => setTimeout(r, ms))
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers)
   const token = sessionStorage.getItem(TOKEN_KEY)
   if (token) headers.set('Authorization', `Bearer ${token}`)
@@ -24,8 +24,24 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await res.json().catch(() => null)
     throw new Error(typeof body?.detail === 'string' ? body.detail : `Request failed (${res.status}). Is the backend running?`)
   }
-  return res.json() as Promise<T>
+  return res
 }
+
+const request = async <T,>(path: string, init?: RequestInit) => (await send(path, init)).json() as Promise<T>
+
+// The token is sent in a header, so a plain link cannot fetch the PDF: download it, then save the blob.
+export async function downloadManuscript(path: string) {
+  const res = await send(path)
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'manuscript.pdf'
+  const url = URL.createObjectURL(await res.blob())
+  const a = Object.assign(document.createElement('a'), { href: url, download: name })
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+export const submissionPdfPath = (id: string) => `/submissions/${encodeURIComponent(id)}/manuscript`
+export const reviewerPdfPath = (id: string) => `/reviewer/assignments/${encodeURIComponent(id)}/manuscript`
 
 const post = <T,>(path: string, body: unknown) =>
   request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -66,8 +82,11 @@ export const respondAssignment = (id: string, reviewerId: string, status: 'accep
 
 // Reviewer portal: only the caller's own assignments.
 export const getMyAssignments = () => request<ReviewAssignment[]>('/reviewer/assignments')
-export const respondAsReviewer = (id: string, status: 'accepted' | 'declined' | 'completed') =>
+export const respondAsReviewer = (id: string, status: 'accepted' | 'declined') =>
   post<ReviewAssignment>(`/reviewer/assignments/${encodeURIComponent(id)}`, { status })
+// Completes the review. A report can be submitted once.
+export const submitReport = (id: string, report: { recommendation: Recommendation; commentsToAuthor: string; commentsToEditor: string }) =>
+  post<ReviewAssignment>(`/reviewer/assignments/${encodeURIComponent(id)}/report`, report)
 
 export const finalDecision = (id: string, decision: 'accept' | 'revise' | 'reject', reason: string) =>
   post<Submission>(`/submissions/${id}/final-decision`, { decision, reason })

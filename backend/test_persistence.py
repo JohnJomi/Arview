@@ -17,7 +17,9 @@ from sqlalchemy.exc import DBAPIError
 from app import auth, cleanup, config, main, seed, store
 from app.storage import LocalStorage
 from app.db import Session, engine
-from app.models import ManuscriptFile, Submission
+from alembic import command
+from alembic.config import Config
+from app.models import ManuscriptFile, Reviewer, Submission
 
 BACKEND = Path(__file__).parent
 SAMPLE = (BACKEND / "samples" / "01_amj_fit_empirical.pdf").read_bytes()
@@ -147,6 +149,29 @@ class Persistence(unittest.TestCase):
             for action in (seed.load, seed.reset):
                 with self.assertRaisesRegex(RuntimeError, "production"):
                     action()
+
+    def test_migration_counts_reviews_accepted_before_it(self):
+        """A review accepted under 0001 never added to workload; 0002 adds it so completion balances."""
+        cfg = Config(BACKEND / "alembic.ini")
+        admin = self.token("admin@demo.org")
+        for body in ({"action": "approve", "subdomains": ["Entrepreneurship"]},
+                     {"action": "approve", "reviewerIds": ["r3"]}):
+            stage = "classification" if "subdomains" in body else "reviewers"
+            self.c.post(f"/api/submissions/s2/stages/{stage}/decision", json=body, headers=admin)
+        command.downgrade(cfg, "0001")
+        with engine.begin() as conn:  # accepted the way 0001 did it: status only
+            conn.execute(text("UPDATE assignments SET status = 'accepted' WHERE reviewer_id = 'r3'"))
+            before = conn.scalar(text("SELECT workload FROM reviewers WHERE id = 'r3'"))
+        command.upgrade(cfg, "head")
+        def workload():
+            with Session() as session:
+                return session.scalar(select(Reviewer.workload).where(Reviewer.id == "r3"))
+        self.assertEqual(workload(), before + 1)
+        amara = self.token("reviewer2@demo.org")
+        res = self.c.post("/api/reviewer/assignments/s2/report", headers=amara,
+                          json={"recommendation": "accept", "commentsToAuthor": "Fine."})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(workload(), before)
 
     def test_reset_refuses_a_real_database(self):
         with mock.patch.object(seed, "engine", mock.Mock(url=engine.url.set(database="arview"))):

@@ -39,12 +39,17 @@ test('admin assigns a reviewer, who sees, accepts and completes it in the portal
   await expect(amara).toHaveURL(/\/reviewer/)
   const row = amara.locator('tbody tr', { hasText: title })
   await expect(row).toContainText('Invitation pending')
+  await row.click() // other specs may have given Amara papers too
   await expect(amara.locator('main')).not.toContainText('Mei Lin')
   await amara.screenshot({ path: 'test-results/reviewer-invited.png', fullPage: true })
 
   await amara.getByRole('button', { name: 'Accept' }).click()
   await expect(row).toContainText('In progress')
-  await amara.getByRole('button', { name: 'Mark review complete' }).click()
+  // Seed papers have no stored PDF.
+  await expect(amara.getByText('No PDF is stored for this demo paper.')).toBeVisible()
+  await amara.getByLabel('Recommendation').selectOption('accept')
+  await amara.getByLabel('Comments to the author').fill('A clear contribution.')
+  await amara.getByRole('button', { name: 'Submit report' }).click()
   await expect(row).toContainText('Report submitted')
   await amara.screenshot({ path: 'test-results/reviewer-completed.png', fullPage: true })
 

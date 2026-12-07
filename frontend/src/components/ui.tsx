@@ -36,7 +36,14 @@ const AUTHOR_LABEL: Partial<Record<SubmissionState, string>> = {
   SCOPE_FLAGGED: 'With editor', PLAGIARISM_FLAGGED: 'With editor', CLASSIFICATION_REVIEW: 'With editor',
   SHORTLIST_PENDING: 'With editor', AWAITING_DECISION: 'Awaiting decision',
 }
-export function AuthorBadge({ state }: { state: SubmissionState }) {
+const OUTCOME = {
+  accept: { label: 'Accepted', tone: 'ok' }, revise: { label: 'Revision requested', tone: 'wait' },
+  reject: { label: 'Rejected', tone: 'bad' },
+} as const
+export const outcomeLabel = (d: keyof typeof OUTCOME) => OUTCOME[d].label
+
+export function AuthorBadge({ state, decision }: { state: SubmissionState; decision?: keyof typeof OUTCOME }) {
+  if (state === 'DECIDED' && decision) return <span className={`verdict verdict-${OUTCOME[decision].tone}`}>{OUTCOME[decision].label}</span>
   const label = AUTHOR_LABEL[state]
   return label ? <span className="verdict verdict-wait">{label}</span> : <StatusBadge state={state} />
 }

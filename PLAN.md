@@ -48,3 +48,21 @@ overwritten), `stage_runs`, `assignments`, `audit_events` (the database blocks u
 
 Not in this part: real accounts and password hashing, reviewer PDF download, resubmission screen,
 task queue, AWS setup.
+
+## Review reports (Release 1)
+
+Goal: a paper can be reviewed and decided end to end, and each role sees only what it should.
+
+- Table `review_reports` (migration 0002): one per assignment, written once when the reviewer
+  completes. Recommendation (accept / minor / major revision / reject), comments to the author,
+  confidential comments to the editor.
+- `POST /api/reviewer/assignments/{sid}/report` completes a review; a reviewer can no longer
+  complete without one. The editor's simulate button still completes without a report.
+- `GET /api/reviewer/assignments/{sid}/manuscript`: the version the reviewer was sent, only after
+  accepting, named `manuscript-{sid}-v{n}.pdf`. Reviewers no longer receive the original file name.
+  `GET /api/submissions/{sid}/manuscript` serves the latest version to the editor and the author.
+- Editor sees every report. Authors see the decision and, once decided, comments to the author
+  only, unnamed.
+- Reviewer workload counts accepted, unfinished reviews: +1 on accept, −1 on completion.
+
+Not in this part: due dates and reminders, report attachments, editing a submitted report.

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FileText, Plus } from 'lucide-react'
-import { getMySubmissions } from '../../lib/api'
 import type { AuthorSubmission } from '../../data/seed'
-import { Empty, AuthorBadge, Pipeline, fmtDate, fmtSize, rejectedStage } from '../../components/ui'
+import { getMySubmissions } from '../../lib/api'
+import { Empty, AuthorBadge, Pipeline, fmtDate, fmtSize, outcomeLabel, rejectedStage } from '../../components/ui'
 
 export default function MySubmissions() {
   const [subs, setSubs] = useState<AuthorSubmission[] | null>(null)
@@ -40,7 +40,7 @@ export default function MySubmissions() {
                     <tr key={s.id} className={`clickable ${s.id === selected ? 'selected' : ''}`} onClick={() => setSelected(s.id)}>
                       <td><div className="cell-title">{s.title}</div><div className="cell-sub">{s.fileName} · {fmtSize(s.fileSize)}</div></td>
                       <td>{fmtDate(s.createdAt)}</td>
-                      <td><AuthorBadge state={s.state} /></td>
+                      <td><AuthorBadge state={s.state} decision={s.decision} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -54,6 +54,18 @@ export default function MySubmissions() {
             <h3>Pipeline progress</h3>
             {active ? <Pipeline state={active.state} rejectedAt={rejectedStage(active.runs)} /> : <p className="muted" style={{ fontSize: 'var(--t-small)' }}>Select a submission to see its progress.</p>}
           </div>
+          {active && active.state === 'DECIDED' && active.decision && (
+            <div className="aside-card">
+              <h3>Decision: {outcomeLabel(active.decision)}</h3>
+              {active.reviews.length === 0 ? <p className="muted" style={{ fontSize: '0.8125rem' }}>No reviewer comments were recorded.</p>
+                : active.reviews.map((r, i) => (
+                  <div key={i} style={{ fontSize: '0.8125rem', marginTop: '0.6rem' }}>
+                    <strong>Reviewer {i + 1}</strong>
+                    <p className="muted" style={{ whiteSpace: 'pre-wrap' }}>{r.commentsToAuthor}</p>
+                  </div>
+                ))}
+            </div>
+          )}
           <div className="aside-card">
             <h3>How review works</h3>
             <p className="muted" style={{ fontSize: '0.8125rem' }}>

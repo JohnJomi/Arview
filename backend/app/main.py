@@ -8,7 +8,8 @@ import uuid
 from typing import Literal, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel, field_validator
+from fastapi.responses import Response as FileDownload
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from . import auth, pipeline, scope, store
@@ -59,9 +60,23 @@ def commit(session: Session, sub: store.Record) -> None:
 
 
 def author_view(sub: dict) -> dict:
-    """No reviewer names, scores or audit trail: authors always get this shape."""
+    """No reviewer names, scores, recommendations or audit trail: authors always get this shape.
+    Once the paper is decided they also get each report's comments meant for them."""
+    reviews = []
+    if sub["state"] == "DECIDED":
+        reviews = [{"commentsToAuthor": a["report"]["commentsToAuthor"]}
+                   for a in sub["assignments"] if a.get("report")]
     return {**sub, "runs": [{"stage": r["stage"]} for r in sub["runs"]],
-            "audit": [], "shortlist": [], "assignments": []}
+            "audit": [], "shortlist": [], "assignments": [], "reviews": reviews}
+
+
+def pdf(file, sid: str) -> FileDownload:
+    """A stored version as a download. The name never reuses the author's file name."""
+    if file is None or not file.storage_key:
+        raise HTTPException(404, "No PDF is stored for this paper (demo papers have none)")
+    return FileDownload(files.read(file.storage_key), media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="manuscript-{sid}-v{file.version}.pdf"',
+        "Cache-Control": "no-store"})
 
 
 @app.get("/api/submissions")
@@ -81,6 +96,16 @@ def get_submission(sid: str, user: dict = Depends(auth.require("author", "admin"
     if not sub or sub["authorId"] != user["id"]:
         raise HTTPException(404, "Submission not found")  # same answer, so ids are not confirmed
     return author_view(sub)
+
+
+@app.get("/api/submissions/{sid}/manuscript")
+def submission_pdf(sid: str, user: dict = Depends(auth.require("author", "admin")),
+                   session: Session = Depends(get_session)):
+    """Latest version, for the editor and the paper's own author."""
+    sub = store.load(session, sid)
+    if not sub or (user["role"] != "admin" and sub["authorId"] != user["id"]):
+        raise HTTPException(404, "Submission not found")
+    return pdf(sub.row.files[-1], sid)
 
 
 @app.post("/api/submissions", status_code=201)
@@ -189,13 +214,34 @@ class Response(BaseModel):
     status: Literal["accepted", "declined", "completed"]
 
 
-def apply_response(sub: dict, reviewer_id: str, status: str, simulated: bool) -> dict:
+class ReviewerResponse(BaseModel):
+    """Reviewers in the portal complete a review by submitting a report, not with a status."""
+    status: Literal["accepted", "declined"]
+
+
+MAX_COMMENTS = 20_000
+
+
+class Report(BaseModel):
+    recommendation: Literal["accept", "minor_revision", "major_revision", "reject"]
+    commentsToAuthor: str = Field(max_length=MAX_COMMENTS)
+    commentsToEditor: str = Field("", max_length=MAX_COMMENTS)
+
+    _clean = field_validator("commentsToAuthor", "commentsToEditor")(no_nul)
+
+
+def apply_response(sub: dict, reviewer_id: str, status: str, simulated: bool,
+                   report: Optional[dict] = None) -> dict:
     a = next((a for a in sub["assignments"] if a["reviewerId"] == reviewer_id), None)
     allowed = {"invited": ("accepted", "declined"), "accepted": ("completed",)}
     if sub["state"] != "IN_REVIEW" or not a or status not in allowed.get(a["status"], ()):
         raise HTTPException(409, "That response is not valid now")
     a["status"] = status
-    pipeline.audit(sub, a["name"], f"review {status}" + (" (simulated)" if simulated else ""))
+    if report:
+        a["report"] = report
+    note = (" (simulated, no report)" if status == "completed" else " (simulated)") if simulated else ""
+    detail = f"recommends {report['recommendation'].replace('_', ' ')}" if report else ""
+    pipeline.audit(sub, a["name"], f"review {status}{note}", detail)
     if status == "declined":
         pipeline.invite_next(sub)
     live = [x["status"] for x in sub["assignments"] if x["status"] != "declined"]
@@ -215,13 +261,24 @@ def reviewer_response(sid: str, reviewer_id: str, r: Response, session: Session 
     return sub
 
 
-def reviewer_view(sub: dict, rid: str) -> dict:
-    """Double-blind: the manuscript and this reviewer's own status only."""
+def sent_file(sub: store.Record, rid: str):
+    """The version this reviewer was invited to review."""
+    row = next(a for a in sub.row.assignments if a.reviewer_id == rid)
+    return next((f for f in sub.row.files if f.id == row.file_id), None)
+
+
+def reviewer_view(sub: store.Record, rid: str) -> dict:
+    """Double-blind: the manuscript and this reviewer's own status and report only.
+    No file name: authors often put their own name in it."""
     mine = next(a for a in sub["assignments"] if a["reviewerId"] == rid)
-    return {"id": sub["id"], "title": sub["title"], "abstract": sub["abstract"],
-            "keywords": sub.get("keywords", []), "fileName": sub.get("fileName"),
+    sent = sent_file(sub, rid)
+    view = {"id": sub["id"], "title": sub["title"], "abstract": sub["abstract"],
+            "keywords": sub.get("keywords", []), "hasPdf": bool(sent and sent.storage_key),
             "createdAt": sub["createdAt"], "subdomains": sub.get("labels", {}).get("subdomains", []),
             "status": mine["status"], "open": sub["state"] == "IN_REVIEW"}
+    if mine.get("report"):
+        view["report"] = mine["report"]
+    return view
 
 
 @app.get("/api/reviewer/assignments")
@@ -232,16 +289,46 @@ def my_assignments(user: dict = Depends(auth.require("reviewer")), session: Sess
     return [reviewer_view(s, rid) for s in store.load_all(session, reviewer_id=rid)]
 
 
-@app.post("/api/reviewer/assignments/{sid}")
-def respond_as_reviewer(sid: str, r: Response, user: dict = Depends(auth.require("reviewer")),
-                        session: Session = Depends(get_session)):
+def my_assignment(session: Session, sid: str, user: dict, lock: bool = False) -> store.Record:
     rid = user.get("reviewerId")
-    sub = store.load(session, sid, lock=True)
+    sub = store.load(session, sid, lock=lock)
     if not sub or not any(a["reviewerId"] == rid for a in sub["assignments"]):
         raise HTTPException(404, "Assignment not found")
-    apply_response(sub, rid, r.status, simulated=False)
+    return sub
+
+
+@app.post("/api/reviewer/assignments/{sid}")
+def respond_as_reviewer(sid: str, r: ReviewerResponse, user: dict = Depends(auth.require("reviewer")),
+                        session: Session = Depends(get_session)):
+    sub = my_assignment(session, sid, user, lock=True)
+    apply_response(sub, user["reviewerId"], r.status, simulated=False)
     commit(session, sub)
-    return reviewer_view(sub, rid)
+    return reviewer_view(sub, user["reviewerId"])
+
+
+@app.post("/api/reviewer/assignments/{sid}/report")
+def submit_report(sid: str, r: Report, user: dict = Depends(auth.require("reviewer")),
+                  session: Session = Depends(get_session)):
+    """Completes the review. A report is written once; a second one is refused."""
+    if not r.commentsToAuthor.strip():
+        raise HTTPException(422, "Comments to the author are required")
+    sub = my_assignment(session, sid, user, lock=True)
+    report = {"recommendation": r.recommendation, "commentsToAuthor": r.commentsToAuthor.strip(),
+              "commentsToEditor": r.commentsToEditor.strip(), "submittedAt": pipeline.now()}
+    apply_response(sub, user["reviewerId"], "completed", simulated=False, report=report)
+    commit(session, sub)
+    return reviewer_view(sub, user["reviewerId"])
+
+
+@app.get("/api/reviewer/assignments/{sid}/manuscript")
+def reviewer_pdf(sid: str, user: dict = Depends(auth.require("reviewer")),
+                 session: Session = Depends(get_session)):
+    """Only once the reviewer has accepted, and only the version they were sent."""
+    sub = my_assignment(session, sid, user)
+    mine = next(a for a in sub["assignments"] if a["reviewerId"] == user["reviewerId"])
+    if mine["status"] not in ("accepted", "completed"):
+        raise HTTPException(403, "Accept the invitation to read the manuscript")
+    return pdf(sent_file(sub, user["reviewerId"]), sid)
 
 
 class Final(BaseModel):
