@@ -10,7 +10,7 @@ Agents only recommend: every flagged state needs an editor action to leave.
 import hashlib
 from datetime import datetime, timezone
 
-from . import scope
+from . import classifier, config, embeddings, scope
 
 MODEL = "mock-0.1"
 STAGES = ["scope", "plagiarism", "classification", "reviewers"]
@@ -74,6 +74,26 @@ def run_plagiarism(sub) -> bool:
 
 
 def run_classification(sub) -> bool:
+    """A trained model when a person has promoted one, otherwise the stand-in below."""
+    try:
+        r = classifier.predict(sub["title"], sub["abstract"])
+    except (classifier.Unavailable, embeddings.Unavailable):
+        return run_classification_mock(sub)
+    # Suggest-only (architecture.md §7.4): the editor reviews every paper's labels until auto-accept is on.
+    flagged = not (r["consensus"] and config.CLASSIFIER_AUTO_ACCEPT)
+    names = ", ".join(r["labels"])
+    sub["labels"] = {"subdomains": r["labels"], "keywords": sub["keywords"]}
+    summary = f"Models agree on {names}" if r["consensus"] else f"Models disagree; suggested {names}"
+    evidence = [f"{label}: {score:.0%}" for label, score in sorted(r["scores"].items(), key=lambda kv: -kv[1])]
+    evidence += [f"{m}: {', '.join(labels)}" for m, labels in r["per_model"].items()]
+    evidence.append("Suggestion only: an editor reviews every paper's labels"
+                    if flagged else "Models agree with high confidence: labels accepted without review")
+    _record(sub, "classification", "Classification Agent", r["confidence"], flagged, summary,
+            ["SPECTER2 embeddings", "LogReg", "MLP", "Gradient boosting"], evidence, model=r["version"])
+    return flagged
+
+
+def run_classification_mock(sub) -> bool:
     flagged = _has(sub, LOW_CONSENSUS_TRIGGERS)
     domains = ["Strategy", "Entrepreneurship", "Human Resource Management",
                "International Business", "Organizational Behavior"]

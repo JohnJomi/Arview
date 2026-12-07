@@ -66,3 +66,29 @@ Goal: a paper can be reviewed and decided end to end, and each role sees only wh
 - Reviewer workload counts accepted, unfinished reviews: +1 on accept, −1 on completion.
 
 Not in this part: due dates and reminders, report attachments, editing a submitted report.
+
+## Classifier groundwork
+
+Goal: everything for a real subdomain classifier that does not need expert labels, so a model can be trained and
+switched on the day faculty labels arrive. No model is trained or promoted by this work.
+
+- `correction_labels` (migration 0003): when an editor accepts a paper's labels, the labels and the model's
+  suggestion are saved, corrected or not. `python -m training.export` turns them into training data; `--summary`
+  gives the override rate per model version, the signal that retraining is due.
+- Subdomain list as data (`app/taxonomy.json`), starting with five names, to be confirmed by faculty.
+- `backend/training/` (human-run, never automatic): `check_labels` (validate a spreadsheet, expert agreement),
+  `train` (LogReg, MLP and gradient boosting on SPECTER2 embeddings, multi-label, Platt-calibrated, consensus
+  threshold chosen on a calibration split, results on a held-out test split, optional learning curve), `promote`
+  (writes `CURRENT`; models are promoted manually). `template.csv` and `LABELLING.md` are for faculty.
+- `app/classifier.py` serves the promoted model. With none promoted the old keyword stand-in runs unchanged.
+- Suggest-only stays on: the editor reviews every paper's labels (architecture.md §7.4) unless
+  `CLASSIFIER_AUTO_ACCEPT=1`, which should be turned on only once editors rarely change the labels.
+
+Differences from the first plan, and why:
+- The third model is scikit-learn's gradient boosting, not XGBoost: XGBoost needs the `libomp` system library,
+  which is not installed here, and I did not change the machine for it. It can be swapped in later.
+- A `promote` step was added, so a freshly trained model never goes live by itself.
+- Export lives in `backend/training/` with the other human-run scripts, not under `app/`.
+
+Not in this part: the trained model (needs labelled papers), scope-threshold calibration from editor overrides,
+per-subdomain fairness checks, MLflow or another model registry (versions are plain folders for now).

@@ -36,6 +36,8 @@ End-to-end (Playwright, starts both servers itself on an `arview_e2e` database; 
 | `DATABASE_URL` | local Docker database | Required when `APP_ENV=production` |
 | `STORAGE_DIR` | `backend/storage/` | Where uploaded PDFs are kept |
 | `APP_ENV` | `development` | `production` refuses demo data |
+| `CLASSIFIER_DIR` | `backend/models/classifier/` | Trained classifier versions, and the `CURRENT` file naming the live one |
+| `CLASSIFIER_AUTO_ACCEPT` | off | Set to `1` to let a confident, agreeing classifier skip the editor's label review. Leave it off until the override rate is low |
 
 Every uploaded PDF is kept as a numbered version. Back up the database and `STORAGE_DIR` together.
 If the database connection fails during an upload's commit, the PDF is kept, because the row may have been saved.
@@ -50,6 +52,27 @@ Change tables by editing `app/models.py`, then
 
 The audit table rejects updates and deletes through a trigger. A table owner can remove a trigger, so
 in production the application should connect as a user that does not own the tables.
+
+## Classifier (subdomain labels)
+
+Until a model is trained and promoted, the classification stage is a keyword stand-in. A real model needs papers
+that experts have labelled by subdomain; `backend/training/LABELLING.md` and `template.csv` are what to send them.
+The subdomain list is `backend/app/taxonomy.json`. Every step is run by a person, from `backend/`:
+
+```sh
+.venv/bin/python -m training.check_labels labelled.csv            # problems, counts per subdomain, expert agreement
+.venv/bin/python -m training.train labelled.csv --learning-curve  # trains a new version; reads metrics.json
+.venv/bin/python -m training.promote <version>                    # makes it live (restart the API); --clear turns it off
+```
+
+- Every time an editor accepts or corrects a paper's labels, the labels and the model's suggestion are saved
+  (`correction_labels`). `python -m training.export` writes them as training data and `--summary` shows how often
+  editors left the model's labels unchanged, which is the signal to retrain. The export holds manuscript text:
+  it is owner-only and git-ignored, like `backend/models/`.
+- A live model only suggests: the editor still reviews every paper unless `CLASSIFIER_AUTO_ACCEPT=1`.
+- Models are Python pickle files, so load only ones you trained yourself.
+- `python -m training.make_practice_data` fetches a rough practice set from OpenAlex (automatic labels, about
+  5 minutes). Use it to check the pipeline runs, not to judge quality.
 
 ## Demo script
 
@@ -70,11 +93,10 @@ goes straight to shortlist approval.
 
 ## Phase 1 limits
 
-Mock agents and scores after scope. PDFs are stored but cannot be downloaded in the app yet. The reviewer portal is
-basic: reviewers with an account (`reviewer@demo.org` = Sarah Whitfield, `reviewer2@demo.org` =
-Amara Nwosu) see papers once the editor approves them on a shortlist, and can accept, decline or mark
-complete. There are no manuscript downloads or report forms yet. Responses for reviewers without an
-account are still simulated from the editor view.
+Mock agents and scores after scope (classification uses a trained model only once one is promoted). Reviewers
+with an account (`reviewer@demo.org` = Sarah Whitfield, `reviewer2@demo.org` = Amara Nwosu) see papers once the
+editor approves them on a shortlist, and can accept, decline, download the PDF and submit a report. Responses for
+reviewers without an account are still simulated from the editor view, without a report.
 
 **Do not expose the API beyond localhost.** Sign-in uses demo accounts that share
 the `DEMO_PASSWORD` you set (if unset, the API logs a random one), with no rate limiting or TLS. Authors

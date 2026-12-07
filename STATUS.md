@@ -1,10 +1,10 @@
 # Project status: Journal Review Automation System
 
-As of 7 December 2026, branch `feat/review-reports` (PR #5, database and storage, is merged). Measured against `architecture.md`.
+As of 7 December 2026, branch `feat/classifier-groundwork` (PRs #5 and #6, database and review reports, are merged). Measured against `architecture.md`.
 
 **In short:** the demo flow works end to end. **Release 1 is about 66% complete, with a target of 30 working days.**
 
-Release 1 covers the web app, workflow, accounts, database and file storage, the reviewer portal, email invitations and basic deployment with TLS. It does **not** include real plagiarism or classification models; those are in later releases.
+Release 1 covers the web app, workflow, accounts, database and file storage, the reviewer portal, email invitations and basic deployment with TLS. It does **not** include real plagiarism checking. The subdomain classifier has been moved up: its groundwork is built, but it cannot be trained until faculty provide labelled papers (see below).
 
 ## Checks
 
@@ -12,10 +12,10 @@ Run on 7 December on this branch, except the recording (2 December).
 
 | Check | Result |
 |---|---|
-| Backend tests (`python -m unittest test_api test_storage test_persistence`) | 35 passed |
+| Backend tests (`python -m unittest test_api test_storage test_persistence test_classifier`) | 52 passed |
 | Frontend production build (`npm run build`) | Passed |
 | Playwright tests (`npm run e2e`) | 2 passed: reviewer portal, and upload to decision with a real PDF |
-| Migration `0002` upgrade, downgrade, upgrade | Passed |
+| Migrations `0002` and `0003` upgrade, downgrade, upgrade | Passed |
 | Walkthrough recording (`demo/walkthrough.mp4`, 1m 46s) | Recorded; checked from still frames, not watched in full |
 
 ## Done
@@ -38,7 +38,13 @@ Run on 7 December on this branch, except the recording (2 December).
 - Uploaded PDFs are kept as numbered versions in a local folder, behind an interface S3 can replace.
 - A paper is locked while it changes; the database blocks edits to the audit log.
 
-### Review reports (this branch)
+### Classifier groundwork (this branch)
+- The editor's accepted or corrected labels are saved beside the model's suggestion (`correction_labels`), and can be exported as training data.
+- Human-run training scripts: spreadsheet checker (counts, expert agreement), trainer (three models, calibrated, held-out test, learning curve), and a promote step. A labelling template and instructions for faculty are in `backend/training/`.
+- A promoted model is served by the app and only suggests labels; the editor still reviews every paper. With no model, the old keyword stand-in runs.
+- **No model has been trained.** The tests use synthetic data and prove the machinery, not accuracy.
+
+### Review reports (merged in PR #6)
 - Reviewers download the PDF after accepting, under a neutral file name, and complete a review by submitting a report: recommendation, comments to the author, confidential comments to the editor.
 - The editor sees every report before deciding. Authors see Accepted / Revision requested / Rejected and, once decided, the comments meant for them, unnamed.
 - Reviewer workload goes up on accept and down on completion.
@@ -46,7 +52,8 @@ Run on 7 December on this branch, except the recording (2 December).
 
 ## What is simulated or limited
 
-- **Plagiarism and classification are mocks.** Their scores are not real analysis.
+- **Plagiarism is a mock.** Its scores are not real analysis.
+- **Classification is a keyword mock until a model is trained.** Training needs expert-labelled management papers (30 per subdomain at minimum, 50 to 100 for a first usable model) and faculty sign-off on the subdomain list.
 - **Reviewer matching is partly mock.** Conflict (same institution) and workload filters are rules; the base fit score is a stand-in.
 - **Invitations are simulated.** No email is sent.
 - **Seed papers have no PDF;** only uploaded papers can be downloaded.
@@ -78,9 +85,12 @@ Working days for one developer using an AI coding assistant. These are rough.
 |---|---|---:|
 | 1 | Real accounts, password hashing, admin user and reviewer management, rate limiting | 4–6 |
 | 2 | Review due dates and overdue handling | 1–2 |
-| 4 | Email invitations, reminders, timeouts | 3–4 |
-| 5 | Basic deployment with TLS, S3 storage and backups | 3–4 |
+| 3 | Email invitations, reminders, timeouts | 3–4 |
+| 4 | Basic deployment with TLS, S3 storage and backups | 3–4 |
 | | **Total** | **11–16** |
+
+Outside this total, once faculty labels arrive: train and promote the first classifier (about 1 day), then
+review editors' overrides before considering auto-accept.
 
 The target of 30 working days leaves little spare.
 
@@ -89,7 +99,7 @@ The target of 30 working days leaves little spare.
 - Task queue and GROBID ingestion.
 - Scope matcher calibration and evidence.
 - Plagiarism checking, including Turnitin.
-- Classifier integration and retraining.
+- Classifier retraining on editor corrections, and per-subdomain fairness checks.
 - Reviewer matching by expertise.
 - Model registry, monitoring and wider testing.
 
@@ -98,7 +108,7 @@ The target of 30 working days leaves little spare.
 These can add calendar time that the estimates do not include.
 
 - Turnitin / iThenticate licence and consent wording.
-- Labelled management papers for retraining the classifier and calibrating thresholds.
+- **Labelled management papers for the classifier** (and for calibrating thresholds). To be requested from faculty.
 - Faculty confirmation of the subdomain taxonomy and scope profile.
 - Blind-review policy.
 - Access to, and the format of, the real reviewer database.

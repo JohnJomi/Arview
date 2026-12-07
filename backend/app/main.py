@@ -5,6 +5,7 @@ Limits: demo accounts only (auth.py), stages other than scope are mocks.
 """
 import hashlib
 import uuid
+from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import auth, pipeline, scope, store
 from .db import get_session
+from .models import CorrectionLabel
 from .storage import files
 
 app = FastAPI(title="Journal Review API")
@@ -194,10 +196,16 @@ def decide(sid: str, stage: str, d: Decision, session: Session = Depends(get_ses
         else:
             pipeline.advance(sub, pipeline.STAGES[pipeline.STAGES.index(stage) + 1])
     elif stage == "classification":
-        if labels and labels != sub["labels"]["subdomains"]:
-            pipeline.audit(sub, "Editor", "labels corrected",
-                           f"{', '.join(sub['labels']['subdomains'])} -> {', '.join(labels)}")
-            sub["labels"]["subdomains"] = labels
+        suggested = list(sub["labels"]["subdomains"])
+        final = labels or suggested
+        if final != suggested:
+            pipeline.audit(sub, "Editor", "labels corrected", f"{', '.join(suggested)} -> {', '.join(final)}")
+            sub["labels"]["subdomains"] = final
+        # Training data: the editor's labels beside the model's, whether or not they differ.
+        run = next(r for r in reversed(sub["runs"]) if r["stage"] == "classification")
+        session.add(CorrectionLabel(
+            submission_id=sid, file_id=sub.row.files[-1].id, field="subdomains", ai_value=suggested,
+            human_value=final, model_version=run["modelVersion"], created_at=datetime.now(timezone.utc)))
         pipeline.advance(sub, "reviewers")
     else:
         sub["shortlist"] = chosen

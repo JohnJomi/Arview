@@ -128,6 +128,21 @@ class ReviewReport(Base):
     submitted_at: Mapped[datetime] = mapped_column(Timestamp)
 
 
+class CorrectionLabel(Base):
+    """What an editor decided for a field, next to what the model suggested: training data (architecture §11).
+    One row per acceptance, corrected or not, so the override rate can be computed. Never edited."""
+    __tablename__ = "correction_labels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    submission_id: Mapped[str] = mapped_column(ForeignKey("submissions.id"), index=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("manuscript_files.id"))  # the version that was judged
+    field: Mapped[str]  # 'subdomains' for now
+    ai_value: Mapped[list] = mapped_column(JSONB)
+    human_value: Mapped[list] = mapped_column(JSONB)
+    model_version: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(Timestamp)
+
+
 class AuditEvent(Base):
     """Append-only: a database trigger rejects update, delete and truncate."""
     __tablename__ = "audit_events"
