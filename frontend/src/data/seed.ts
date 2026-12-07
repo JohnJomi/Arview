@@ -25,7 +25,13 @@ export interface PipelineRun {
 }
 export interface AuditEntry { ts: string; actor: string; event: string; detail: string }
 export interface Candidate { id: string; name: string; institution: string; domains: string[]; score: number; workload: string }
-export interface Assignment { reviewerId: string; name: string; status: 'invited' | 'accepted' | 'declined' | 'completed' }
+export type Recommendation = 'accept' | 'minor_revision' | 'major_revision' | 'reject'
+export const RECOMMENDATION_LABEL: Record<Recommendation, string> = {
+  accept: 'Accept', minor_revision: 'Minor revision', major_revision: 'Major revision', reject: 'Reject',
+}
+// commentsToEditor is confidential: the API never sends it to authors.
+export interface Report { recommendation: Recommendation; commentsToAuthor: string; commentsToEditor: string; submittedAt: string }
+export interface Assignment { reviewerId: string; name: string; status: 'invited' | 'accepted' | 'declined' | 'completed'; report?: Report }
 
 export interface User {
   id: string
@@ -39,8 +45,8 @@ export interface User {
 
 // What the API returns to a reviewer: the manuscript and their own status, never the author.
 export interface ReviewAssignment {
-  id: string; title: string; abstract: string; keywords: string[]; fileName?: string
-  createdAt: string; subdomains: string[]; status: Assignment['status']; open: boolean
+  id: string; title: string; abstract: string; keywords: string[]; hasPdf: boolean
+  createdAt: string; subdomains: string[]; status: Assignment['status']; open: boolean; report?: Report
 }
 
 export interface Reviewer {
@@ -75,7 +81,10 @@ export interface Submission {
 }
 
 // What the API returns to authors: no scores, reviewers or audit trail.
-export type AuthorSubmission = Omit<Submission, 'audit' | 'shortlist' | 'assignments' | 'runs'> & { runs: { stage: Stage }[] }
+// Once decided, `reviews` holds each report's comments to the author, without names or recommendations.
+export type AuthorSubmission = Omit<Submission, 'audit' | 'shortlist' | 'assignments' | 'runs'> & {
+  runs: { stage: Stage }[]; reviews: { commentsToAuthor: string }[]
+}
 
 export const JOURNAL = { id: 'amj', name: 'Academy of Management Journal' }
 

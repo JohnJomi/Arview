@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { decide, finalDecision, getSubmission, respondAssignment, userById } from '../../lib/api'
+import { decide, downloadManuscript, finalDecision, getSubmission, respondAssignment, submissionPdfPath, userById } from '../../lib/api'
+import { RECOMMENDATION_LABEL } from '../../data/seed'
 import type { Stage, Submission, SubmissionState } from '../../data/seed'
 import { Pipeline, StatusBadge, fmtDate, fmtSize, rejectedStage } from '../../components/ui'
 
@@ -53,6 +54,8 @@ export default function ArticleDetail() {
               {userById(sub.authorId)?.name} · {sub.institution} · {fmtDate(sub.createdAt)} · {sub.fileName} ({fmtSize(sub.fileSize)})
             </p>
             <p className="muted" style={{ fontSize: 'var(--t-small)', marginTop: '0.75rem' }}>{sub.abstract}</p>
+            <button className="btn btn-ghost btn-sm" style={{ marginTop: '0.75rem' }} disabled={busy}
+              onClick={() => downloadManuscript(submissionPdfPath(sub.id)).catch((e: Error) => setError(e.message))}>Download PDF</button>
           </section>
 
           {sub.runs.map((r, i) => (
@@ -119,18 +122,27 @@ export default function ArticleDetail() {
           {sub.assignments.length > 0 && (
             <section className="card">
               <div className="run-head"><h3>Review status</h3></div>
-              <p className="cell-sub">Reviewers with a portal account respond there; the buttons simulate the others. At most two are invited first; a decline invites the next.</p>
+              <p className="cell-sub">Reviewers with a portal account respond and submit reports there; the buttons simulate the others, without a report. At most two are invited first; a decline invites the next.</p>
               {!gate && sub.state !== 'AWAITING_DECISION' && error && <p className="error-text" role="alert">{error}</p>}
               {sub.assignments.map((a) => (
-                <div className="run-head" key={a.reviewerId} style={{ marginTop: '0.8rem' }}>
+                <div key={a.reviewerId}>
+                <div className="run-head" style={{ marginTop: '0.8rem' }}>
                   <span><strong>{a.name}</strong> · {a.status}</span>
                   {sub.state === 'IN_REVIEW' && <span className="actions" style={{ marginTop: 0 }}>
                     {a.status === 'invited' && <>
                       <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(() => respondAssignment(sub.id, a.reviewerId, 'accepted'))}>Accept</button>
                       <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(() => respondAssignment(sub.id, a.reviewerId, 'declined'))}>Decline</button>
                     </>}
-                    {a.status === 'accepted' && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(() => respondAssignment(sub.id, a.reviewerId, 'completed'))}>Submit review</button>}
+                    {a.status === 'accepted' && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(() => respondAssignment(sub.id, a.reviewerId, 'completed'))}>Simulate completion</button>}
                   </span>}
+                </div>
+                {a.report ? (
+                  <div className="report" style={{ fontSize: 'var(--t-small)', marginTop: '0.4rem' }}>
+                    <p><strong>Recommends:</strong> {RECOMMENDATION_LABEL[a.report.recommendation]}</p>
+                    <p><strong>To the author:</strong> {a.report.commentsToAuthor}</p>
+                    {a.report.commentsToEditor && <p><strong>Confidential, to the editor:</strong> {a.report.commentsToEditor}</p>}
+                  </div>
+                ) : a.status === 'completed' && <p className="cell-sub">Simulated completion: no report.</p>}
                 </div>
               ))}
             </section>

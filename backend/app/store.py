@@ -7,11 +7,11 @@ import copy
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from . import pipeline
-from .models import Assignment, AuditEvent, ManuscriptFile, Reviewer, StageRun, Submission
+from .models import Assignment, AuditEvent, ManuscriptFile, ReviewReport, Reviewer, StageRun, Submission
 
 
 class Record(dict):
@@ -50,8 +50,7 @@ def _record(row: Submission, pool: list) -> Record:
         "audit": [{"ts": a.ts.isoformat(), "actor": a.actor, "event": a.event, "detail": a.detail}
                   for a in row.audit],
         "shortlist": copy.deepcopy(row.shortlist),
-        "assignments": [{"reviewerId": a.reviewer_id, "name": a.name, "status": a.status}
-                        for a in row.assignments],
+        "assignments": [_assignment(a) for a in row.assignments],
     }
     # Copies, so that in-place edits are noticed as changes when saved.
     if row.labels is not None:
@@ -59,6 +58,19 @@ def _record(row: Submission, pool: list) -> Record:
     if row.decision is not None:
         data["decision"] = row.decision
     return Record(row, pool, data)
+
+
+def _assignment(a: Assignment) -> dict:
+    data = {"reviewerId": a.reviewer_id, "name": a.name, "status": a.status}
+    if a.report:
+        r = a.report
+        data["report"] = {"recommendation": r.recommendation, "commentsToAuthor": r.comments_to_author,
+                          "commentsToEditor": r.comments_to_editor, "submittedAt": r.submitted_at.isoformat()}
+    return data
+
+
+# Workload counts reviews a reviewer has accepted and not yet completed.
+WORKLOAD_CHANGE = {("invited", "accepted"): 1, ("accepted", "completed"): -1}
 
 
 def _query():
@@ -115,7 +127,18 @@ def save(session: Session, sub: Record) -> None:
             row.assignments.append(Assignment(reviewer_id=a["reviewerId"], file_id=version, name=a["name"],
                                               status=a["status"], invited_at=now))
         elif current.status != a["status"]:
+            change = WORKLOAD_CHANGE.get((current.status, a["status"]))
+            if change:
+                # One statement, so two papers changing the same reviewer cannot lose an update.
+                session.execute(update(Reviewer).where(Reviewer.id == current.reviewer_id)
+                                .values(workload=Reviewer.workload + change))
             current.status, current.responded_at = a["status"], now
+        current = current or row.assignments[-1]
+        report = a.get("report")
+        if report and current.report is None:
+            current.report = ReviewReport(
+                recommendation=report["recommendation"], comments_to_author=report["commentsToAuthor"],
+                comments_to_editor=report["commentsToEditor"], submitted_at=_when(report["submittedAt"]))
     session.flush()
 
 

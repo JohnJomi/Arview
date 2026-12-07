@@ -107,6 +107,25 @@ class Assignment(Base):
     status: Mapped[str]
     invited_at: Mapped[datetime] = mapped_column(Timestamp)
     responded_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    report: Mapped["ReviewReport | None"] = relationship(cascade="all, delete-orphan", lazy="selectin")
+
+
+RECOMMENDATIONS = ("accept", "minor_revision", "major_revision", "reject")
+
+
+class ReviewReport(Base):
+    """A reviewer's report, written once when the review is completed and never changed."""
+    __tablename__ = "review_reports"
+    __table_args__ = (
+        CheckConstraint(f"recommendation in {RECOMMENDATIONS}", name="review_reports_recommendation"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("assignments.id"), unique=True)
+    recommendation: Mapped[str]
+    comments_to_author: Mapped[str] = mapped_column(Text)
+    comments_to_editor: Mapped[str] = mapped_column(Text)  # confidential: never sent to authors
+    submitted_at: Mapped[datetime] = mapped_column(Timestamp)
 
 
 class AuditEvent(Base):

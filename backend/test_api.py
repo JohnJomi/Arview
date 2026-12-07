@@ -61,8 +61,82 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.c.get("/api/submissions", headers=amara).status_code, 403)
         url = "/api/reviewer/assignments/s2"
         self.assertEqual(self.c.post(url, json={"status": "accepted"}, headers=amara).json()["status"], "accepted")
-        self.c.post(url, json={"status": "completed"}, headers=amara)
+        # Completing needs a report now; the bare status is refused.
+        self.assertEqual(self.c.post(url, json={"status": "completed"}, headers=amara).status_code, 422)
+        self.assertEqual(self.report("s2", amara).status_code, 200)
         self.assertEqual(self.state("s2"), "AWAITING_DECISION")
+
+    def report(self, sid, who, **body):
+        body = {"recommendation": "minor_revision", "commentsToAuthor": "Clarify the sample.",
+                "commentsToEditor": "Promising; check the measures.", **body}
+        return self.c.post(f"/api/reviewer/assignments/{sid}/report", json=body, headers=who)
+
+    def in_review_with_amara(self, sid="s2"):
+        self.decide(sid, "classification", action="approve", subdomains=["Entrepreneurship"])
+        self.decide(sid, "reviewers", action="approve", reviewerIds=["r3"])
+        return self.token("reviewer2@demo.org")
+
+    def test_report_is_written_once_and_shown_by_role(self):
+        amara = self.in_review_with_amara()
+        url = "/api/reviewer/assignments/s2"
+        self.assertEqual(self.report("s2", amara).status_code, 409)  # not accepted yet
+        self.c.post(url, json={"status": "accepted"}, headers=amara)
+        self.assertEqual(self.report("s2", amara, commentsToAuthor="  ").status_code, 422)
+        self.assertEqual(self.report("s2", amara, recommendation="maybe").status_code, 422)
+        mine = self.report("s2", amara).json()
+        self.assertEqual((mine["status"], mine["report"]["recommendation"]), ("completed", "minor_revision"))
+        self.assertEqual(self.report("s2", amara, recommendation="reject").status_code, 409)
+
+        editor_view = self.c.get("/api/submissions/s2").json()
+        report = editor_view["assignments"][0]["report"]
+        self.assertEqual(report["commentsToEditor"], "Promising; check the measures.")
+        self.assertIn("recommends minor revision", [a["detail"] for a in editor_view["audit"]])
+
+        author = self.token("mei.lin@nus.edu.sg")
+        self.assertEqual(self.c.get("/api/submissions/s2", headers=author).json()["reviews"], [])
+        self.c.post("/api/submissions/s2/final-decision", json={"decision": "revise", "reason": "Minor issues"})
+        seen = self.c.get("/api/submissions/s2", headers=author).json()
+        self.assertEqual((seen["decision"], seen["reviews"]), ("revise", [{"commentsToAuthor": "Clarify the sample."}]))
+        self.assertNotIn("Promising", str(seen))
+
+    def test_reviewer_gets_the_pdf_only_after_accepting(self):
+        res = self.upload("01_amj_fit_empirical")
+        self.assertEqual(res.status_code, 201)
+        sid = res.json()["id"]
+        self.assertEqual(self.state(sid), "SHORTLIST_PENDING")
+        self.decide(sid, "reviewers", action="approve", reviewerIds=["r3"])
+        amara, sarah = self.token("reviewer2@demo.org"), self.token("reviewer@demo.org")
+        url = f"/api/reviewer/assignments/{sid}"
+        view = self.c.get("/api/reviewer/assignments", headers=amara).json()[0]
+        self.assertTrue(view["hasPdf"])
+        self.assertNotIn("fileName", view)
+        self.assertEqual(self.c.get(url + "/manuscript", headers=amara).status_code, 403)
+        self.assertEqual(self.c.get(url + "/manuscript", headers=sarah).status_code, 404)
+        self.c.post(url, json={"status": "accepted"}, headers=amara)
+        pdf = self.c.get(url + "/manuscript", headers=amara)
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        self.assertEqual(pdf.headers["content-disposition"], f'attachment; filename="manuscript-{sid}-v1.pdf"')
+        self.assertEqual(self.c.get(f"/api/submissions/{sid}/manuscript").content, pdf.content)
+        self.assertEqual(self.c.get(f"/api/submissions/{sid}/manuscript",
+                                    headers=self.token("mei.lin@nus.edu.sg")).status_code, 404)
+
+    def test_demo_papers_have_no_pdf(self):
+        amara = self.in_review_with_amara()
+        self.c.post("/api/reviewer/assignments/s2", json={"status": "accepted"}, headers=amara)
+        self.assertFalse(self.c.get("/api/reviewer/assignments", headers=amara).json()[0]["hasPdf"])
+        self.assertEqual(self.c.get("/api/reviewer/assignments/s2/manuscript", headers=amara).status_code, 404)
+
+    def test_workload_follows_accepted_reviews(self):
+        def load():
+            return next(r[4] for r in self.sub("s2").pool if r[0] == "r3")
+        start = load()
+        amara = self.in_review_with_amara()
+        self.assertEqual(load(), start)  # an invitation is not yet work
+        self.c.post("/api/reviewer/assignments/s2", json={"status": "accepted"}, headers=amara)
+        self.assertEqual(load(), start + 1)
+        self.report("s2", amara)
+        self.assertEqual(load(), start)
 
     def test_labels_then_full_review(self):
         self.decide("s2", "classification", action="approve", subdomains=["Entrepreneurship"])
