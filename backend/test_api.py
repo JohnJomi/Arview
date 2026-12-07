@@ -1,18 +1,20 @@
-"""Run: python -m unittest test_api (from backend/). Needs httpx for TestClient."""
+"""Run: python -m unittest test_api (from backend/). Needs httpx for TestClient and
+the local database (docker compose up -d)."""
 import unittest
 from pathlib import Path
 
+import testenv  # noqa: F401  (must come before app)
 from fastapi.testclient import TestClient
 
-from app import auth, main, pipeline, scope, seed
+from app import auth, main, pipeline, scope, seed, store
+from app.db import Session
 
 SAMPLES = Path(__file__).parent / "samples"
 
 
 class Workflow(unittest.TestCase):
     def setUp(self):
-        main.db.clear()
-        main.db.update(seed.build())
+        seed.reset()
         self.c = TestClient(main.app)
         self.c.headers.update(self.token("admin@demo.org"))
 
@@ -23,8 +25,13 @@ class Workflow(unittest.TestCase):
     def decide(self, sid, stage, **body):
         return self.c.post(f"/api/submissions/{sid}/stages/{stage}/decision", json=body)
 
+    def sub(self, sid):
+        with Session() as session:
+            rec = store.load(session, sid)
+        return rec
+
     def state(self, sid):
-        return main.db[sid]["state"]
+        return self.sub(sid)["state"]
 
     def test_seed_covers_every_gate(self):
         self.assertEqual([self.state(s) for s in ("s1", "s2", "s3", "s4")],
@@ -42,7 +49,7 @@ class Workflow(unittest.TestCase):
 
     def test_reviewer_portal_sees_only_own_assignments(self):
         self.decide("s2", "classification", action="approve", subdomains=["Entrepreneurship"])
-        self.assertIn("r3", [r["id"] for r in main.db["s2"]["shortlist"]])
+        self.assertIn("r3", [r["id"] for r in self.sub("s2")["shortlist"]])
         self.decide("s2", "reviewers", action="approve", reviewerIds=["r3"])
         amara, sarah = self.token("reviewer2@demo.org"), self.token("reviewer@demo.org")
         mine = self.c.get("/api/reviewer/assignments", headers=amara).json()
@@ -60,14 +67,14 @@ class Workflow(unittest.TestCase):
     def test_labels_then_full_review(self):
         self.decide("s2", "classification", action="approve", subdomains=["Entrepreneurship"])
         self.assertEqual(self.state("s2"), "SHORTLIST_PENDING")
-        before = len(main.db["s2"]["audit"])
+        before = len(self.sub("s2")["audit"])
         self.assertEqual(self.decide("s2", "reviewers", action="approve", reviewerIds=["nobody"]).status_code, 422)
-        self.assertEqual(len(main.db["s2"]["audit"]), before)
-        ids = [r["id"] for r in main.db["s2"]["shortlist"]][:3]
+        self.assertEqual(len(self.sub("s2")["audit"]), before)
+        ids = [r["id"] for r in self.sub("s2")["shortlist"]][:3]
         self.decide("s2", "reviewers", action="approve", reviewerIds=ids)
         url = "/api/submissions/s2/assignments/"
         self.c.post(url + ids[0], json={"status": "declined"})
-        self.assertEqual(len(main.db["s2"]["assignments"]), 3)
+        self.assertEqual(len(self.sub("s2")["assignments"]), 3)
         for rid in ids[1:]:
             self.c.post(url + rid, json={"status": "accepted"})
             self.c.post(url + rid, json={"status": "completed"})
@@ -91,18 +98,19 @@ class Workflow(unittest.TestCase):
         self.assertEqual(res.status_code, 403)
 
     def test_all_declined_returns_to_editor(self):
-        ids = [r["id"] for r in main.db["s1"]["shortlist"]][:2]
+        ids = [r["id"] for r in self.sub("s1")["shortlist"]][:2]
         self.decide("s1", "reviewers", action="approve", reviewerIds=ids)
         for rid in ids:
             self.c.post(f"/api/submissions/s1/assignments/{rid}", json={"status": "declined"})
         self.assertEqual(self.state("s1"), "SHORTLIST_PENDING")
-        again = [r["id"] for r in main.db["s1"]["shortlist"]]
+        again = [r["id"] for r in self.sub("s1")["shortlist"]]
         self.assertFalse(set(ids) & set(again))
         self.decide("s1", "reviewers", action="approve", reviewerIds=again[:1])
         self.assertEqual(self.state("s1"), "IN_REVIEW")
 
     def test_conflict_check_ignores_case_and_spacing(self):
-        sub = {**main.db["s1"], "institution": "  wharton SCHOOL ", "runs": [], "audit": []}
+        sub = self.sub("s1")
+        sub["institution"] = "  wharton SCHOOL "
         pipeline.run_reviewers(sub)
         self.assertNotIn("r1", [r["id"] for r in sub["shortlist"]])
 
@@ -125,7 +133,7 @@ class Workflow(unittest.TestCase):
                     "03_off_topic_empirical": True}
         for name, flagged in expected.items():
             sid = self.upload(name).json()["id"]
-            self.assertEqual(main.db[sid]["runs"][0]["flagged"], flagged, main.db[sid]["runs"][0]["evidence"])
+            self.assertEqual(self.sub(sid)["runs"][0]["flagged"], flagged, self.sub(sid)["runs"][0]["evidence"])
 
     def test_pasted_abstract_cannot_vouch_for_another_pdf(self):
         title, abstract = "Employee voice in teams", "Managers and employees in firms."

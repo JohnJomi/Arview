@@ -1,0 +1,21 @@
+# Local development only. The password below protects nothing outside this machine:
+# the port is bound to localhost. Production uses a managed database (DATABASE_URL).
+name: arview
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: arview
+      POSTGRES_PASSWORD: arview
+      POSTGRES_DB: arview
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arview -d arview"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  pgdata:

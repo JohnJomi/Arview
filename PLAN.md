@@ -31,3 +31,20 @@ Not in this phase: reviewer portal, PostgreSQL/Celery, real models, user managem
 1. Link reviewer accounts to the reviewer pool (`reviewerId`): reviewer@demo.org → r1, new reviewer2@demo.org (Amara Nwosu) → r3.
 2. `GET /api/reviewer/assignments` lists only the caller's assigned papers (no author identity); `POST /api/reviewer/assignments/{sid}` accepts / declines / completes, sharing logic with the editor's simulated response.
 3. Replace the reviewer "Coming soon" page with an Assignments page (title, abstract, status, actions).
+
+## Database and PDF storage (Release 1)
+
+Goal: a restart loses nothing, every PDF version is kept, and moving to AWS (RDS, S3) is a settings
+change. API response shapes do not change. One journal only.
+
+Tables: `users`, `reviewers`, `submissions`, `manuscript_files` (one row per version, never
+overwritten), `stage_runs`, `assignments`, `audit_events` (the database blocks update and delete).
+
+- PostgreSQL 16 in Docker locally; synchronous SQLAlchemy; Alembic from the first table.
+- PDFs go through a storage interface: a local folder now, S3 later.
+- A paper's row is locked while it changes, so concurrent actions cannot overwrite each other.
+- Settings come from `DATABASE_URL`, `STORAGE_DIR` and `APP_ENV`.
+- Demo data is loaded by `python -m app.seed`, refused when `APP_ENV=production`.
+
+Not in this part: real accounts and password hashing, reviewer PDF download, resubmission screen,
+task queue, AWS setup.
