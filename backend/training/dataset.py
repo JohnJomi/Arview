@@ -4,6 +4,7 @@ Columns: title, abstract, subdomains (required); year, source, labeller, subdoma
 `subdomains` may hold several names separated by ; | or ,. Bad rows are dropped and reported, never guessed at.
 """
 import csv
+import io
 import json
 import re
 from collections import Counter
@@ -43,11 +44,11 @@ def _read(path: Path) -> list[dict]:
     text = path.read_text(encoding="utf-8-sig")
     if path.suffix.lower() == ".jsonl":
         return [json.loads(line) for line in text.splitlines() if line.strip()]
-    try:
-        dialect = csv.Sniffer().sniff(text.splitlines()[0], delimiters=",;\t")
-    except (csv.Error, IndexError):
-        dialect = csv.excel
-    reader = csv.DictReader(text.splitlines(), dialect=dialect)
+    # The header's most common separator: `,`, or `;` as some spreadsheet locales write it. Quotes are always ".
+    # (csv.Sniffer is not used: it guesses the quote character from the header alone and can mangle rows.)
+    delimiter = max(",;\t", key=text.split("\n", 1)[0].count)
+    # Not splitlines(): an abstract may hold line breaks inside its quotes (common in spreadsheets).
+    reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=delimiter)
     missing = [c for c in REQUIRED if c not in (reader.fieldnames or [])]
     if missing:
         raise DatasetError(f"{path.name}: missing column(s): {', '.join(missing)}")

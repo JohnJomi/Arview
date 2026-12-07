@@ -9,6 +9,7 @@ No contact address is sent: the OpenAlex API works without one.
 """
 import argparse
 import csv
+import http.client
 import json
 import sys
 import time
@@ -38,13 +39,28 @@ def abstract_text(inverted: dict) -> str:
     return " ".join(words[i] for i in sorted(words))
 
 
-def fetch(topic: str, n: int, seed: int) -> list[dict]:
+def fetch(topic: str, n: int, seed: int, cache: Path, tries: int = 4) -> list[dict]:
+    """One topic's papers. Kept on disk, so a rerun after a dropped connection only fetches what is missing."""
+    saved = cache / f"{topic}-{n}-{seed}.json"
+    if saved.is_file():
+        return json.loads(saved.read_text())
     query = urllib.parse.urlencode({
         "filter": f"primary_topic.id:{topic},has_abstract:true,type:article",
         "sample": n, "seed": seed, "per-page": min(n, 100),
         "select": "id,title,publication_year,abstract_inverted_index"})
-    with urllib.request.urlopen(f"{API}?{query}", timeout=60) as res:
-        return json.load(res)["results"]
+    for attempt in range(1, tries + 1):
+        try:
+            with urllib.request.urlopen(f"{API}?{query}", timeout=60) as res:
+                results = json.load(res)["results"]
+            break
+        except (OSError, ValueError, http.client.HTTPException) as exc:  # network blips, truncated replies
+            if attempt == tries:
+                raise
+            print(f"    {type(exc).__name__}; retrying ({attempt}/{tries - 1})", flush=True)
+            time.sleep(3 * attempt)
+    cache.mkdir(parents=True, exist_ok=True)
+    saved.write_text(json.dumps(results))
+    return results
 
 
 def main(argv: list[str]) -> int:
@@ -57,7 +73,7 @@ def main(argv: list[str]) -> int:
         each = args.per_topic * (3 // len(topics))
         for topic in topics:
             print(f"  {label}: {topic} ({each} papers; each request takes about 20 s)", flush=True)
-            for work in fetch(topic, each, seed=1):
+            for work in fetch(topic, each, seed=1, cache=args.out.parent / ".openalex"):
                 title, text = (work["title"] or "").strip(), abstract_text(work["abstract_inverted_index"] or {})
                 if not title or len(text.split()) < MIN_WORDS or work["id"] in seen:
                     continue

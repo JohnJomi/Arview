@@ -115,6 +115,29 @@ class Dataset(Base):
         errors, _ = dataset.floor_report(data)
         self.assertEqual(len(errors), 5)  # every subdomain is under the floor
 
+    def test_cells_may_hold_line_breaks(self):
+        # Spreadsheet exports often keep line breaks (and odd separators such as U+2028) inside a quoted abstract.
+        path = self.tmp / "d.csv"
+        path.write_text('title,abstract,subdomains\n'
+                        '"One","Line one\nline two\r\nline\u2028three, with a comma",Strategy\n'
+                        '"Two","Plain",Entrepreneurship\n', encoding="utf-8", newline="")
+        data = dataset.load(path)
+        self.assertEqual(data.problems, [])
+        self.assertEqual([(r["title"], r["labels"]) for r in data.rows],
+                         [("One", ["Strategy"]), ("Two", ["Entrepreneurship"])])
+        self.assertEqual(data.rows[0]["abstract"], "Line one line two line three, with a comma")
+
+    def test_quotes_commas_and_semicolon_files(self):
+        abstract = 'It\'s the firm\'s "strategy", we argue; managers\' views differ, don\'t they?'  # quotes, commas
+        for delimiter in (",", ";"):
+            path = self.tmp / "d.csv"
+            q = lambda s: '"' + s.replace('"', '""') + '"'  # noqa: E731
+            path.write_text(delimiter.join(["title", "abstract", "subdomains"]) + "\n"
+                            + delimiter.join([q("One"), q(abstract), q("Strategy")]) + "\n", encoding="utf-8")
+            data = dataset.load(path)
+            self.assertEqual(data.problems, [], delimiter)
+            self.assertEqual((data.rows[0]["abstract"], data.rows[0]["labels"]), (abstract, ["Strategy"]), delimiter)
+
     def test_missing_column_is_refused(self):
         path = self.tmp / "d.csv"
         path.write_text("title,abstract\nOne,Two\n")
