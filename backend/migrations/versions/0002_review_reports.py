@@ -28,7 +28,20 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('assignment_id'),
     )
+    # From now on workload counts accepted, unfinished reviews: +1 on accept, -1 on completion.
+    # Reviews accepted before this revision were never added, so add them now; otherwise
+    # completing one would take the count below its starting value.
+    op.execute(ACCEPTED_DELTA.format(sign='+'))
+
+
+ACCEPTED_DELTA = """
+    UPDATE reviewers SET workload = workload {sign} a.n
+    FROM (SELECT reviewer_id, count(*) AS n FROM assignments WHERE status = 'accepted'
+          GROUP BY reviewer_id) AS a
+    WHERE reviewers.id = a.reviewer_id
+"""
 
 
 def downgrade() -> None:
+    op.execute(ACCEPTED_DELTA.format(sign='-'))
     op.drop_table('review_reports')

@@ -62,7 +62,7 @@ export default function Assignments() {
                 <thead><tr><th>Manuscript</th><th>Submitted</th><th>Status</th></tr></thead>
                 <tbody>
                   {items.map((a) => (
-                    <tr key={a.id} className={`clickable ${a.id === selected ? 'selected' : ''}`} onClick={() => setSelected(a.id)}>
+                    <tr key={a.id} className={`clickable ${a.id === selected ? 'selected' : ''}`} onClick={() => !busy && setSelected(a.id)}>
                       <td><div className="cell-title">{a.title}</div><div className="cell-sub">{a.subdomains.join(' · ') || '—'}</div></td>
                       <td>{fmtDate(a.createdAt)}</td>
                       <td>{STATUS[a.status]}</td>

@@ -18,6 +18,7 @@ export default function ArticleDetail() {
   const [picked, setPicked] = useState<string[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
 
   function show(s: Submission) {
     setSub(s)
@@ -55,7 +56,8 @@ export default function ArticleDetail() {
             </p>
             <p className="muted" style={{ fontSize: 'var(--t-small)', marginTop: '0.75rem' }}>{sub.abstract}</p>
             <button className="btn btn-ghost btn-sm" style={{ marginTop: '0.75rem' }} disabled={busy}
-              onClick={() => downloadManuscript(submissionPdfPath(sub.id)).catch((e: Error) => setError(e.message))}>Download PDF</button>
+              onClick={() => { setDownloadError(''); downloadManuscript(submissionPdfPath(sub.id)).catch((e: Error) => setDownloadError(e.message)) }}>Download PDF</button>
+            {downloadError && <p className="error-text" role="alert">{downloadError}</p>}
           </section>
 
           {sub.runs.map((r, i) => (
