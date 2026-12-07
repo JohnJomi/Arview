@@ -38,6 +38,8 @@ End-to-end (Playwright, starts both servers itself on an `arview_e2e` database; 
 | `APP_ENV` | `development` | `production` refuses demo data |
 
 Every uploaded PDF is kept as a numbered version. Back up the database and `STORAGE_DIR` together.
+If the database connection fails during an upload's commit, the PDF is kept, because the row may have been saved.
+`cd backend && .venv/bin/python -m app.cleanup` removes PDFs over an hour old that no row points at (`--dry-run` lists them only).
 To start the local database again from nothing: `docker compose down -v` (this deletes its data),
 then repeat the database, migration and seed steps.
 

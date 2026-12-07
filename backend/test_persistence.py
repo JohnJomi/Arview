@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,7 +14,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
-from app import auth, config, main, seed, store
+from app import auth, cleanup, config, main, seed, store
+from app.storage import LocalStorage
 from app.db import Session, engine
 from app.models import ManuscriptFile, Submission
 
@@ -55,6 +57,29 @@ class Persistence(unittest.TestCase):
         self.assertEqual(self.stored(), before)
         with Session() as session:
             self.assertEqual(len(session.scalars(select(Submission)).all()), 4)
+
+    def test_an_unknown_commit_outcome_keeps_the_file(self):
+        before = self.stored()
+        client = TestClient(main.app, raise_server_exceptions=False)
+        with mock.patch("sqlalchemy.orm.Session.commit", side_effect=RuntimeError("connection lost")):
+            self.assertEqual(self.upload(client).status_code, 500)
+        self.assertEqual(len(self.stored()), len(before) + 1)
+
+    def test_cleanup_removes_only_unreferenced_old_files(self):
+        sid = self.upload().json()["id"]
+        kept = f"{sid}/v1.pdf"
+        files = LocalStorage(config.STORAGE_DIR)
+        files.save("s-orphan/v1.pdf", b"%PDF orphan")
+        files.save("s-new/v1.pdf", b"%PDF still uploading")
+        old = time.time() - 2 * cleanup.GRACE
+        for key in (kept, "s-orphan/v1.pdf"):
+            os.utime(Path(config.STORAGE_DIR) / key, (old, old))
+        self.assertEqual(cleanup.sweep(files, dry_run=True), ["s-orphan/v1.pdf"])
+        self.assertTrue((Path(config.STORAGE_DIR) / "s-orphan/v1.pdf").exists())
+        self.assertEqual(cleanup.sweep(files), ["s-orphan/v1.pdf"])
+        self.assertEqual(files.read(kept), SAMPLE)
+        self.assertEqual(files.read("s-new/v1.pdf"), b"%PDF still uploading")
+        files.delete("s-new/v1.pdf")
 
     def test_data_survives_a_restart(self):
         sid = self.upload().json()["id"]

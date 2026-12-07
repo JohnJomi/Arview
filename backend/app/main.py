@@ -111,10 +111,13 @@ def create_submission(  # not async: extraction, the model and the database all 
             abstract=abstract.strip(), keywords=[k.strip() for k in keywords.split(",") if k.strip()],
             file_name=(file.filename or "manuscript.pdf").replace("\x00", ""), size=len(data), text=text,
             storage_key=key, sha256=hashlib.sha256(data).hexdigest())
-        session.commit()
+        session.flush()
     except Exception:
-        files.delete(key)  # no database row points at it
+        files.delete(key)  # nothing was committed, so no row points at it
         raise
+    # If COMMIT itself fails (say the connection drops), the row may still have been
+    # committed, so the file is kept. `python -m app.cleanup` removes it later if no row has it.
+    session.commit()
     return author_view(sub)
 
 
