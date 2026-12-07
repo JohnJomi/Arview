@@ -12,9 +12,9 @@ Run on 7 December on this branch, except the recording (2 December).
 
 | Check | Result |
 |---|---|
-| Backend tests (`python -m unittest test_api test_storage test_persistence test_classifier`) | 52 passed |
+| Backend tests (`python -m unittest test_api test_storage test_persistence test_classifier`) | 64 passed |
 | Frontend production build (`npm run build`) | Passed |
-| Playwright tests (`npm run e2e`) | 2 passed: reviewer portal, and upload to decision with a real PDF |
+| Playwright tests (`npm run e2e`) | 2 passed: reviewer portal, and upload to decision with a real PDF. One earlier run of the second test failed once and could not be reproduced in the next three runs; the cause is unknown |
 | Migrations `0002` and `0003` upgrade, downgrade, upgrade | Passed |
 | Walkthrough recording (`demo/walkthrough.mp4`, 1m 46s) | Recorded; checked from still frames, not watched in full |
 
@@ -42,7 +42,7 @@ Run on 7 December on this branch, except the recording (2 December).
 - The editor's accepted or corrected labels are saved beside the model's suggestion (`correction_labels`), and can be exported as training data.
 - Human-run training scripts: spreadsheet checker (counts, expert agreement), trainer (three models, calibrated, held-out test, learning curve), and a promote step. A labelling template and instructions for faculty are in `backend/training/`.
 - A promoted model is served by the app and only suggests labels; the editor still reviews every paper. With no model, the old keyword stand-in runs.
-- **No model has been trained.** The tests use synthetic data and prove the machinery, not accuracy.
+- **No real model has been trained.** The tests use synthetic data and prove the machinery, not accuracy. A practice run on 255 OpenAlex papers (automatic, noisy labels) trained and served a model end to end with real SPECTER2: macro F1 0.76 on 51 test papers against 0.10 for always guessing the most common area. That shows the pipeline works, not how good a real model would be.
 
 ### Review reports (merged in PR #6)
 - Reviewers download the PDF after accepting, under a neutral file name, and complete a review by submitting a report: recommendation, comments to the author, confidential comments to the editor.

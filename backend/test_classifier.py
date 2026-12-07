@@ -1,15 +1,19 @@
 """Classifier groundwork. Run: python -m unittest test_classifier (from backend/).
 
-Offline: SPECTER2 is replaced by small synthetic vectors, so these check the machinery (data loading,
-training, promotion, serving, label capture), not how good a real model would be. The database tests need the
-local database (docker compose up -d).
+The training and serving tests are offline: SPECTER2 is replaced by small synthetic vectors, so they check the
+machinery (data loading, training, promotion, serving), not how good a real model would be. The label-capture
+tests run the app's real scope stage, like test_api: they need the local database (docker compose up -d) and use
+SPECTER2 if it is cached (set HF_HUB_OFFLINE=1 to avoid network access).
 """
+import contextlib
 import csv
+import io
 import json
 import os
 import stat
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -23,8 +27,8 @@ from sqlalchemy import select
 
 from app import auth, classifier, config, embeddings, main, pipeline, seed, taxonomy
 from app.db import Session
-from app.models import CorrectionLabel
-from training import check_labels, dataset, features, promote, train
+from app.models import CorrectionLabel, ManuscriptFile
+from training import check_labels, dataset, features, make_practice_data, promote, train
 from training import export as training_export
 
 BACKEND = Path(__file__).parent
@@ -138,6 +142,27 @@ class Dataset(Base):
             self.assertEqual(data.problems, [], delimiter)
             self.assertEqual((data.rows[0]["abstract"], data.rows[0]["labels"]), (abstract, ["Strategy"]), delimiter)
 
+    def test_checker_refuses_what_the_trainer_would_refuse(self):
+        path = self.tmp / "small.csv"
+        every = "; ".join(NAMES)
+        path.write_text("title,abstract,subdomains\n" + "".join(f"T{i},Abstract {i},{every}\n" for i in range(10)))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(check_labels.main([str(path)]), 1)  # every subdomain has 10, but 10 papers cannot be tested
+        self.assertIn("too few to hold out a test set", out.getvalue())
+        with self.assertRaisesRegex(dataset.DatasetError, "too few to hold out"):
+            train.train(path, self.tmp / "models", 0, 0.8, False, "x", log=lambda *_: None)
+
+    def test_kappa_is_defined_when_only_one_expert_is_constant(self):
+        path = self.tmp / "k.csv"
+        rows = ["title,abstract,subdomains,subdomains2"]
+        for i in range(10):  # expert 1 says Strategy every time; expert 2 only for half
+            rows.append(f"T{i},Abstract {i},Strategy,{'Strategy' if i < 5 else 'Entrepreneurship'}")
+        path.write_text("\n".join(rows))
+        kappa = {n: k for n, _, k in check_labels.agreement(dataset.load(path))}
+        self.assertEqual(kappa["Strategy"], 0.0)
+        self.assertIsNone(kappa["Human Resource Management"])  # both experts never used it: 0/0
+
     def test_missing_column_is_refused(self):
         path = self.tmp / "d.csv"
         path.write_text("title,abstract\nOne,Two\n")
@@ -167,6 +192,28 @@ class Training(Base):
         self.assertEqual(len(m["data_sha256"]), 64)
         # Nothing goes live by itself.
         self.assertFalse((self.tmp / "models" / "CURRENT").exists())
+
+    def test_baseline_label_comes_from_training_papers_not_the_test_set(self):
+        art = __import__("joblib").load(self.trained() / "model.joblib")
+        X = fake_embed([f"{n} study" for n in NAMES for _ in range(6)])
+        Y = np.zeros((len(X), len(NAMES)), dtype=int)
+        Y[:, 1] = 1  # in these "test" papers the most common subdomain is the second one
+        result = train.evaluate(art, X, Y, majority=0)  # but in the training papers it was the first
+        self.assertEqual(result["baseline_always_most_common"]["subdomain"], NAMES[0])
+
+    def test_features_cache_survives_a_half_written_entry(self):
+        rows = [{"title": "Strategy study", "abstract": "About Strategy."}]
+        first = features.embed_rows(rows)
+        (entry,) = (self.tmp / "cache").glob("*.npy")
+        entry.write_bytes(entry.read_bytes()[:20])  # a run stopped mid-write
+        np.testing.assert_allclose(features.embed_rows(rows), first)
+        self.assertEqual(list((self.tmp / "cache").glob("*.tmp")), [])
+
+    def test_practice_download_refuses_more_than_one_page(self):
+        with self.assertRaises(SystemExit):
+            make_practice_data.main(["--per-topic", "40"])  # Entrepreneurship would ask for 120
+        with self.assertRaises(ValueError):
+            make_practice_data.fetch("T1", 101, 1, self.tmp)
 
     def test_versions_are_never_overwritten(self):
         self.trained("v1")
@@ -208,6 +255,32 @@ class Serving(Base):
         self.assertEqual(set(result["per_model"]), {"logreg", "mlp", "boosting"})
         self.assertEqual(set(result["scores"]), set(NAMES))
         self.assertIsInstance(result["consensus"], bool)
+
+    def test_a_corrupt_model_falls_back_instead_of_blocking_papers(self):
+        (self.tmp / "models" / "bad").mkdir(parents=True)
+        (self.tmp / "models" / "bad" / "model.joblib").write_bytes(b"truncated, not a model")
+        (self.tmp / "models" / "CURRENT").write_text("bad\n")
+        with self.assertRaises(classifier.Unavailable):
+            classifier.predict("T", "A")
+        s = {"title": "A plain study", "abstract": "A", "keywords": [], "runs": [], "audit": [], "labels": None}
+        pipeline.run_classification(s)  # no exception: the keyword stage runs
+        self.assertEqual(s["runs"][0]["modelVersion"], pipeline.MODEL)
+
+    def test_a_model_missing_a_part_is_unavailable(self):
+        (self.tmp / "models" / "odd").mkdir(parents=True)
+        __import__("joblib").dump({"version": "odd"}, self.tmp / "models" / "odd" / "model.joblib")
+        (self.tmp / "models" / "CURRENT").write_text("odd\n")
+        with self.assertRaises(classifier.Unavailable):
+            classifier.load()
+
+    def test_a_bad_promotion_leaves_the_live_model_alone(self):
+        self.trained("good")
+        self.trained("broken")
+        promote.promote("good", self.tmp / "models")
+        (self.tmp / "models" / "broken" / "metrics.json").write_text('{"macro_f1": 0.')  # truncated
+        with self.assertRaisesRegex(ValueError, "unreadable"):
+            promote.promote("broken", self.tmp / "models")
+        self.assertEqual(classifier.current_version(self.tmp / "models"), "good")
 
     def test_promote_rejects_paths_and_clear_turns_it_off(self):
         self.trained()
@@ -285,6 +358,36 @@ class LabelCapture(Base):
         self.assertEqual(json.loads(line)["subdomains"], ["Strategy", "Entrepreneurship"])
         # The export is training data: the loader accepts it as is.
         self.assertEqual(len(dataset.load(out).rows), 1)
+
+    def test_export_replaces_a_loose_file_with_an_owner_only_one(self):
+        self.assertEqual(self.decide(action="approve").status_code, 200)
+        out = self.tmp / "labels.jsonl"
+        out.write_text("old")
+        os.chmod(out, 0o644)
+        with Session() as session:
+            training_export.export(session, out)
+        self.assertEqual(stat.S_IMODE(os.stat(out).st_mode), 0o600)
+        self.assertNotEqual(out.read_text(), "old")
+        self.assertEqual(list(self.tmp.glob("*.tmp")), [])
+
+    def test_a_newer_file_version_replaces_the_older_decision(self):
+        self.assertEqual(self.decide(action="approve").status_code, 200)  # decision on version 1
+        with Session() as session:
+            v2 = ManuscriptFile(submission_id="s2", version=2, storage_key=None, file_name="v2.pdf", size=1,
+                                sha256=None, text="revised", created_at=datetime.now(timezone.utc))
+            session.add(v2)
+            session.flush()
+            session.add(CorrectionLabel(submission_id="s2", file_id=v2.id, field="subdomains", ai_value=["Strategy"],
+                                        human_value=["International Business"], model_version="m",
+                                        created_at=datetime.now(timezone.utc)))
+            session.commit()
+        with Session() as session:
+            out = self.tmp / "labels.jsonl"
+            self.assertEqual(training_export.export(session, out), 1)  # one paper, one example
+            self.assertEqual(training_export.summary(session)["papers"], 1)
+        (line,) = out.read_text().splitlines()
+        self.assertEqual(json.loads(line)["subdomains"], ["International Business"])
+        self.assertEqual(len(dataset.load(out).rows), 1)  # and the loader keeps it
 
     def test_a_rejected_request_records_nothing(self):
         self.assertEqual(self.decide(action="approve", subdomains=["  "]).status_code, 422)

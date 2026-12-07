@@ -15,6 +15,7 @@ from app import taxonomy
 
 MIN_PER_LABEL = 10   # below this a subdomain cannot be learned: training refuses
 WARN_PER_LABEL = 30  # below this results are unstable: training warns
+MIN_TEST = 5         # papers held out to test on (20% of the data)
 REQUIRED = ("title", "abstract", "subdomains")
 
 
@@ -104,6 +105,13 @@ def load(path: Path, names: list[str] | None = None) -> Dataset:
             "source": str(raw.get("source") or "").strip(),
         })
     return data
+
+
+def size_error(n: int) -> str | None:
+    """Why `n` papers cannot be split into train, calibration and a test set of MIN_TEST, if they cannot."""
+    if n * 0.2 < MIN_TEST:
+        return f"{n} papers is too few to hold out a test set of {MIN_TEST}; at least {MIN_TEST * 5} are needed"
+    return None
 
 
 def floor_report(data: Dataset) -> tuple[list[str], list[str]]:

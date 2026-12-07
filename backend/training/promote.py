@@ -18,12 +18,17 @@ def promote(version: str, directory: Path | None = None) -> dict:
         raise ValueError(f"Invalid version: {version!r}")
     if not (folder / classifier.MODEL_FILE).is_file() or not (folder / "metrics.json").is_file():
         raise FileNotFoundError(f"{folder} is not a trained version (needs {classifier.MODEL_FILE} and metrics.json)")
+    try:  # before anything changes: a rejected promotion leaves the previous model live
+        metrics = json.loads((folder / "metrics.json").read_text())
+        metrics["macro_f1"], metrics["exact_match"], metrics["papers"]
+    except (ValueError, KeyError) as exc:
+        raise ValueError(f"{folder.name}/metrics.json is unreadable or incomplete: {exc}") from exc
     marker = directory / classifier.CURRENT_FILE
     tmp = marker.with_suffix(".tmp")
     tmp.write_text(version + "\n")
     os.replace(tmp, marker)  # all at once, so a reader never sees half a name
     classifier.reset()
-    return json.loads((folder / "metrics.json").read_text())
+    return metrics
 
 
 def clear(directory: Path | None = None) -> bool:

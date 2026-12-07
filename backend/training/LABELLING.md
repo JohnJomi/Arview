@@ -1,7 +1,8 @@
 # Labelling papers for the classifier
 
-A tool suggests which research area (subdomain) a submitted paper belongs to; an editor always confirms or
-corrects it. To teach it, we need management papers that experts have already classified.
+A tool suggests which research area (subdomain) a submitted paper belongs to. While it is new, an editor
+reviews every suggestion and corrects it where needed. To teach it, we need management papers that experts
+have already classified.
 
 ## What to send
 A spreadsheet saved as **CSV (UTF-8)**, one row per paper. See `template.csv`.

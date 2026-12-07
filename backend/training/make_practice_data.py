@@ -29,6 +29,7 @@ TOPICS = {
     "International Business": ["T10415", "T14031", "T12428"],
 }
 MIN_WORDS = 40
+MAX_PER_REQUEST = 100  # the API's page size; asking for more would silently return fewer
 
 
 def abstract_text(inverted: dict) -> str:
@@ -41,6 +42,8 @@ def abstract_text(inverted: dict) -> str:
 
 def fetch(topic: str, n: int, seed: int, cache: Path, tries: int = 4) -> list[dict]:
     """One topic's papers. Kept on disk, so a rerun after a dropped connection only fetches what is missing."""
+    if n > MAX_PER_REQUEST:
+        raise ValueError(f"A request returns at most {MAX_PER_REQUEST} papers, not {n}")
     saved = cache / f"{topic}-{n}-{seed}.json"
     if saved.is_file():
         return json.loads(saved.read_text())
@@ -68,6 +71,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--per-topic", type=int, default=20, help="papers per topic (Entrepreneurship gets 3x)")
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
+    if args.per_topic * 3 > MAX_PER_REQUEST:  # Entrepreneurship has one topic and asks for 3x
+        ap.error(f"--per-topic can be at most {MAX_PER_REQUEST // 3}")
     rows, seen = [], set()
     for label, topics in TOPICS.items():
         each = args.per_topic * (3 // len(topics))

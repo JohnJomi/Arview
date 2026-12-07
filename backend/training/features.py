@@ -3,6 +3,7 @@
 The cache is keyed on the text and the embedding model version, so a new model never reuses old vectors.
 """
 import hashlib
+import os
 from pathlib import Path
 
 import numpy as np
@@ -25,13 +26,16 @@ def embed_rows(rows: list[dict], cache: Path | None = None) -> np.ndarray:
     todo = []
     for i, key in enumerate(keys):
         path = cache / f"{key}.npy"
-        if path.is_file():
+        try:
             vecs[i] = np.load(path)
-        else:
+        except (OSError, ValueError, EOFError):  # missing, or left half-written by a stopped run
             todo.append(i)
     if todo:
         fresh = embeddings.embed([texts[i] for i in todo])
         for i, vec in zip(todo, fresh):
-            np.save(cache / f"{keys[i]}.npy", vec)
+            tmp = cache / f"{keys[i]}.{os.getpid()}.tmp"
+            with open(tmp, "wb") as f:
+                np.save(f, vec)
+            os.replace(tmp, cache / f"{keys[i]}.npy")  # all at once
             vecs[i] = vec
     return np.vstack(vecs).astype(np.float32)

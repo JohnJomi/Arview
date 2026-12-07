@@ -1,7 +1,8 @@
 """Export editor-confirmed labels as training data: python -m training.export [--out FILE] [--summary]
 
-Takes the latest decision per paper and version from `correction_labels` (architecture.md §11). The file holds
-manuscript text, so it is written for the owner only and lives in a git-ignored folder.
+Takes the latest decision per paper from `correction_labels` (architecture.md §11): a paper is one training
+example, and a newer file version's decision replaces an older one. The file holds manuscript text, so it is
+written for the owner only, replacing any existing file atomically, and lives in a git-ignored folder.
 """
 import argparse
 import json
@@ -20,7 +21,7 @@ DATA = Path(__file__).parent / "data"
 
 
 def latest(session) -> list[tuple]:
-    """(label row, submission, file) for the newest decision per paper and version."""
+    """(label row, submission, file) for the newest decision on each paper."""
     rows = session.execute(
         select(CorrectionLabel, Submission, ManuscriptFile)
         .join(Submission, Submission.id == CorrectionLabel.submission_id)
@@ -29,7 +30,7 @@ def latest(session) -> list[tuple]:
         .order_by(CorrectionLabel.id)).all()
     newest = {}
     for label, sub, file in rows:  # later rows replace earlier ones
-        newest[(label.submission_id, label.file_id)] = (label, sub, file)
+        newest[label.submission_id] = (label, sub, file)
     return list(newest.values())
 
 
@@ -51,13 +52,22 @@ def summary(session) -> dict:
 def export(session, out: Path) -> int:
     rows = latest(session)
     out.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        for label, sub, _ in rows:
-            f.write(json.dumps({
-                "title": sub.title, "abstract": sub.abstract, "subdomains": label.human_value,
-                "year": sub.created_at.year, "source": "editor", "submission_id": sub.id,
-                "model_version": label.model_version}, ensure_ascii=False) + "\n")
+    # A private temporary file, then a rename: mode 0600 even if `out` already exists with looser permissions,
+    # and nobody ever sees a half-written export.
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            for label, sub, _ in rows:
+                f.write(json.dumps({
+                    "title": sub.title, "abstract": sub.abstract, "subdomains": label.human_value,
+                    "year": sub.created_at.year, "source": "editor", "submission_id": sub.id,
+                    "model_version": label.model_version}, ensure_ascii=False) + "\n")
+        os.replace(tmp, out)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return len(rows)
 
 

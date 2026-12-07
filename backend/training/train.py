@@ -30,7 +30,6 @@ from . import dataset, features
 LABEL_THRESHOLD = 0.5
 TARGET_PRECISION = 0.8   # share of "consensus" papers whose labels must be exactly right
 MIN_CONSENSUS = 5        # a threshold must be backed by at least this many calibration papers
-MIN_TEST = 5
 
 
 def prototypes(seed: int) -> dict:
@@ -113,15 +112,15 @@ def choose_consensus_threshold(results: list[dict], Y: np.ndarray, target: float
     return 1.01  # nothing qualifies: no paper counts as consensus
 
 
-def evaluate(art: dict, X, Y: np.ndarray) -> dict:
+def evaluate(art: dict, X, Y: np.ndarray, majority: int) -> dict:
+    """Scores on (X, Y). `majority` is the most common subdomain among the TRAINING papers, for the baseline."""
     per_model = probs(art, X)
     results = classifier.decide(per_model, art["label_threshold"], art["consensus_threshold"])
     hot, names = _hot(results, Y.shape[1]), art["labels"]
     p, r, f, support = precision_recall_fscore_support(Y, hot, zero_division=0)
     consensus = [i for i, res in enumerate(results) if res["consensus"]]
-    most_common = int(np.argmax(Y.sum(axis=0)))
     baseline = np.zeros_like(Y)
-    baseline[:, most_common] = 1
+    baseline[:, majority] = 1
     return {
         "papers": int(len(Y)),
         "per_subdomain": {n: {"precision": round(float(p[j]), 3), "recall": round(float(r[j]), 3),
@@ -140,7 +139,7 @@ def evaluate(art: dict, X, Y: np.ndarray) -> dict:
                 per_model[n], art["label_threshold"])], Y.shape[1]), average="macro", zero_division=0)), 3)
             for n in classifier.MODEL_NAMES},
         "baseline_always_most_common": {
-            "subdomain": names[most_common],
+            "subdomain": names[majority],
             "macro_f1": round(float(f1_score(Y, baseline, average="macro", zero_division=0)), 3),
             "exact_match": round(float((baseline == Y).all(axis=1).mean()), 3)},
     }
@@ -154,7 +153,9 @@ def learning_curve(X, Y, tr, cal, te, names, seed: int) -> list[dict]:
         part = order[:max(2, round(len(order) * frac))]
         art = {"labels": names, "label_threshold": LABEL_THRESHOLD, "consensus_threshold": 1.01,
                **fit(X[part], Y[part], X[cal], Y[cal], seed)}
-        out.append({"fraction": frac, "train_papers": len(part), "macro_f1": evaluate(art, X[te], Y[te])["macro_f1"]})
+        majority = int(np.argmax(Y[part].sum(axis=0)))
+        out.append({"fraction": frac, "train_papers": len(part),
+                    "macro_f1": evaluate(art, X[te], Y[te], majority)["macro_f1"]})
     return out
 
 
@@ -177,8 +178,8 @@ def train(path: Path, out_dir: Path, seed: int, target: float, curve: bool, vers
     for w in warnings:
         log(f"  warning: {w}")
     rows = data.rows
-    if len(rows) * 0.2 < MIN_TEST:
-        raise dataset.DatasetError(f"{len(rows)} papers is too few to hold out a test set of {MIN_TEST}")
+    if dataset.size_error(len(rows)):
+        raise dataset.DatasetError(dataset.size_error(len(rows)))
     automatic = sorted({r["source"] for r in rows if r["source"].casefold() in ("openalex", "auto")})
     if automatic:
         log(f"  WARNING: labels from {', '.join(automatic)} are automatic. Use these numbers to check that the "
@@ -191,7 +192,7 @@ def train(path: Path, out_dir: Path, seed: int, target: float, curve: bool, vers
            **fit(X[tr], Y[tr], X[cal], Y[cal], seed)}
     cal_results = classifier.decide(probs(art, X[cal]), LABEL_THRESHOLD, 1.01)
     art["consensus_threshold"] = choose_consensus_threshold(cal_results, Y[cal], target)
-    metrics = evaluate(art, X[te], Y[te])
+    metrics = evaluate(art, X[te], Y[te], int(np.argmax(Y[tr].sum(axis=0))))
 
     version = version or datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     art.update({"version": version, "taxonomy_version": taxonomy.load()["version"],

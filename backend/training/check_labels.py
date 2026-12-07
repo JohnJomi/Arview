@@ -4,7 +4,9 @@ Prints problems row by row, how many examples each subdomain has, and, when a se
 rows (columns subdomains2 / labeller2), how well the two experts agree. Agreement is the realistic ceiling
 for the model's accuracy.
 """
+import math
 import sys
+import warnings
 from pathlib import Path
 
 from sklearn.metrics import cohen_kappa_score
@@ -19,7 +21,12 @@ def agreement(data: dataset.Dataset) -> list[tuple[str, int, float | None]]:
     for name in data.labels:
         a = [name in r["labels"] for r in both]
         b = [name in r["labels2"] for r in both]
-        kappa = cohen_kappa_score(a, b) if len(set(a)) > 1 and len(set(b)) > 1 else None
+        kappa = None
+        if both:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # 0/0 when both experts gave the same answer on every paper
+                value = cohen_kappa_score(a, b)
+            kappa = None if math.isnan(value) else float(value)
         out.append((name, len(both), kappa))
     return out
 
@@ -50,7 +57,10 @@ def main(argv: list[str]) -> int:
         print(f"\nExpert agreement on {rows2} paper(s) labelled twice (Cohen's kappa; 1 is perfect, 0 is chance):")
         for name, _, kappa in agreement(data):
             print(f"  {name:<28}{'n/a' if kappa is None else f'{kappa:.2f}':>5}")
-    ready = not errors and "unknown_label" not in data.problem_kinds()
+    too_small = dataset.size_error(len(data.rows))
+    if too_small:
+        print(f"\n{too_small}")
+    ready = not errors and not too_small and "unknown_label" not in data.problem_kinds()
     print("\nReady to train." if ready else "\nNot ready to train: fix the items above.")
     return 0 if ready else 1
 

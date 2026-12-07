@@ -8,6 +8,7 @@ load models you trained yourself.
 Features are SPECTER2 embeddings of "title [SEP] abstract" (embeddings.py). Each of three models predicts
 every subdomain on its own (multi-label); each probability is then calibrated with Platt scaling (a, b below).
 """
+import logging
 import threading
 from pathlib import Path
 from typing import Optional
@@ -21,6 +22,8 @@ CURRENT_FILE = "CURRENT"
 MODEL_NAMES = ("logreg", "mlp", "boosting")
 EPS = 1e-6
 
+log = logging.getLogger("uvicorn.error")
+REQUIRED = {"version", "labels", "models", "platt", "label_threshold", "consensus_threshold"}
 _lock = threading.Lock()
 _loaded: dict = {}  # path -> artifact
 
@@ -89,8 +92,16 @@ def load(directory: Optional[Path] = None) -> dict:
     with _lock:
         if path not in _loaded:
             import joblib
+            try:
+                art = joblib.load(path)
+                missing = REQUIRED - set(art) if isinstance(art, dict) else REQUIRED
+                if missing or any(n not in art["models"] or n not in art["platt"] for n in MODEL_NAMES):
+                    raise ValueError("the file is not a complete classifier")
+            except Exception as exc:  # truncated file, wrong format, incompatible library version
+                log.warning("Classifier '%s' could not be loaded, so the keyword stage runs: %s", version, exc)
+                raise Unavailable(f"Promoted classifier '{version}' could not be loaded: {exc}") from exc
             _loaded.clear()  # one model at a time: promoting another replaces it
-            _loaded[path] = joblib.load(path)
+            _loaded[path] = art
     return _loaded[path]
 
 
