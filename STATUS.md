@@ -12,7 +12,7 @@ Run on 7 December on this branch, except the recording (2 December).
 
 | Check | Result |
 |---|---|
-| Backend tests (`python -m unittest test_api test_storage test_persistence`) | 34 passed |
+| Backend tests (`python -m unittest test_api test_storage test_persistence`) | 35 passed |
 | Frontend production build (`npm run build`) | Passed |
 | Playwright tests (`npm run e2e`) | 2 passed: reviewer portal, and upload to decision with a real PDF |
 | Migration `0002` upgrade, downgrade, upgrade | Passed |
