@@ -38,7 +38,10 @@ test('a paper goes from upload to a decision the author can read', async ({ brow
   await admin.goto('/admin/articles')
   await admin.getByText(TITLE).first().click()
   await expect(admin.getByRole('heading', { name: TITLE })).toBeVisible()
-  const boxes = admin.locator('label.check input[type=checkbox]')
+  // Labels: the model's suggestion is kept if it made one; otherwise the editor picks (it was not confident).
+  await admin.getByLabel('International Business and FDI').check()
+  await admin.getByRole('button', { name: 'Accept labels' }).click()
+  const boxes = admin.locator('label.check', { hasText: '· match' }).locator('input[type=checkbox]')
   await expect(boxes.first()).toBeVisible()
   for (const box of await boxes.all()) await box.uncheck()
   await admin.locator('label.check', { hasText: 'Amara Nwosu' }).locator('input').check()

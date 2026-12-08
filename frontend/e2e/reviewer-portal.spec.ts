@@ -18,9 +18,9 @@ test('admin assigns a reviewer, who sees, accepts and completes it in the portal
 
   // Labels → shortlist, choosing only Amara Nwosu.
   await admin.goto(`/admin/articles/${PAPER}`)
-  await admin.getByLabel('Subdomains (comma separated)').fill('Entrepreneurship')
+  await admin.getByLabel('International Business and FDI').check()
   await admin.getByRole('button', { name: 'Accept labels' }).click()
-  const boxes = admin.locator('label.check input[type=checkbox]')
+  const boxes = admin.locator('label.check', { hasText: '· match' }).locator('input[type=checkbox]')
   await expect(boxes.first()).toBeVisible()
   for (const box of await boxes.all()) await box.uncheck()
   await admin.locator('label.check', { hasText: 'Amara Nwosu' }).locator('input').check()

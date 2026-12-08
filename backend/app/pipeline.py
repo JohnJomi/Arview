@@ -10,7 +10,7 @@ Agents only recommend: every flagged state needs an editor action to leave.
 import hashlib
 from datetime import datetime, timezone
 
-from . import classifier, config, embeddings, scope
+from . import classifier, config, embeddings, scope, taxonomy
 
 MODEL = "mock-0.1"
 STAGES = ["scope", "plagiarism", "classification", "reviewers"]
@@ -73,21 +73,36 @@ def run_plagiarism(sub) -> bool:
     return flagged
 
 
+def _needs_hand(sub, suggested: list[str]) -> None:
+    """Leave the labels empty: the editor must pick them. The model's guess is kept as a hint."""
+    sub["labels"] = {"subdomains": [], "suggested": suggested, "needsManual": True, "keywords": sub["keywords"]}
+
+
 def run_classification(sub) -> bool:
-    """A trained model when a person has promoted one, otherwise the stand-in below."""
+    """A trained model when a person has promoted one, otherwise the stand-in below.
+
+    The model is only trusted when its ensemble agrees and is confident (the threshold was chosen on held-out
+    papers when it was trained). Otherwise no label is filled in and the editor assigns it by hand."""
     try:
         r = classifier.predict(sub["title"], sub["abstract"])
     except (classifier.Unavailable, embeddings.Unavailable):
         return run_classification_mock(sub)
-    # Suggest-only (architecture.md §7.4): the editor reviews every paper's labels until auto-accept is on.
-    flagged = not (r["consensus"] and config.CLASSIFIER_AUTO_ACCEPT)
     names = ", ".join(r["labels"])
-    sub["labels"] = {"subdomains": r["labels"], "keywords": sub["keywords"]}
-    summary = f"Models agree on {names}" if r["consensus"] else f"Models disagree; suggested {names}"
+    if r["consensus"]:
+        sub["labels"] = {"subdomains": r["labels"], "suggested": r["labels"], "needsManual": False,
+                         "keywords": sub["keywords"]}
+        # Suggest-only (architecture.md §7.4): the editor reviews every paper's labels until auto-accept is on.
+        flagged = not config.CLASSIFIER_AUTO_ACCEPT
+        summary = f"Models agree on {names}"
+    else:
+        _needs_hand(sub, r["labels"])
+        flagged = True
+        summary = f"Not confident (best guess {names}, {r['confidence']:.0%}): assign the subdomain by hand"
     evidence = [f"{label}: {score:.0%}" for label, score in sorted(r["scores"].items(), key=lambda kv: -kv[1])]
     evidence += [f"{m}: {', '.join(labels)}" for m, labels in r["per_model"].items()]
-    evidence.append("Suggestion only: an editor reviews every paper's labels"
-                    if flagged else "Models agree with high confidence: labels accepted without review")
+    evidence.append("Models agree with high confidence: labels accepted without review" if not flagged
+                    else "Suggestion only: an editor reviews every paper's labels" if r["consensus"]
+                    else "Not confident: no label was filled in; the editor assigns it")
     _record(sub, "classification", "Classification Agent", r["confidence"], flagged, summary,
             ["SPECTER2 embeddings", "LogReg", "MLP", "Gradient boosting"], evidence, model=r["version"])
     return flagged
@@ -95,8 +110,15 @@ def run_classification(sub) -> bool:
 
 def run_classification_mock(sub) -> bool:
     flagged = _has(sub, LOW_CONSENSUS_TRIGGERS)
-    domains = ["Strategy", "Entrepreneurship", "Human Resource Management",
-               "International Business", "Organizational Behavior"]
+    # The stand-in only knows the original five areas; it can only name those the taxonomy still has.
+    domains = [d for d in ("Strategy", "Entrepreneurship", "Human Resource Management",
+                           "International Business", "Organizational Behavior") if d in taxonomy.subdomains()]
+    if not domains:
+        _needs_hand(sub, [])
+        _record(sub, "classification", "Classification Agent", 0.0, True,
+                "No trained model for this subdomain list: assign the subdomain by hand",
+                ["Keyword stand-in (no match)"], ["Promote a trained model to get suggestions"])
+        return True
     text = f"{sub['title']} {sub['abstract']} {' '.join(sub['keywords'])}".lower()
     hints = {"Strategy": ("strateg", "board", "governance"), "Entrepreneurship": ("founder", "venture", "entrepreneur"),
              "Human Resource Management": ("hr ", "turnover", "commitment", "gig"),
@@ -104,7 +126,7 @@ def run_classification_mock(sub) -> bool:
              "Organizational Behavior": ("team", "voice", "psychological", "employee")}
     pick = max(domains, key=lambda d: sum(w in text for w in hints[d]))
     conf = _score(sub, "cls", 0.38, 0.55) if flagged else _score(sub, "cls", 0.76, 0.93)
-    sub["labels"] = {"subdomains": [pick], "keywords": sub["keywords"]}
+    sub["labels"] = {"subdomains": [pick], "suggested": [pick], "needsManual": False, "keywords": sub["keywords"]}
     _record(sub, "classification", "Classification Agent", conf, flagged,
             f"Models disagree; suggested {pick}" if flagged else f"Consensus on {pick}",
             ["LogReg", "MLP"] + (["XGBoost (called to break tie)"] if flagged else []),

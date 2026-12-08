@@ -72,6 +72,9 @@ export function createSubmission(input: {
   return request<AuthorSubmission>('/submissions', { method: 'POST', body: form })
 }
 
+// GET /taxonomy: the subdomains an editor can assign
+export const getTaxonomy = () => request<{ version: number; subdomains: string[] }>('/taxonomy')
+
 // POST /submissions/{id}/stages/{stage}/decision
 export const decide = (id: string, stage: Stage, body: {
   action: 'approve' | 'override' | 'rerun'; reason?: string; subdomains?: string[]; reviewerIds?: string[]

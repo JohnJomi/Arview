@@ -76,7 +76,8 @@ export interface Submission {
   audit: AuditEntry[]
   shortlist: Candidate[]
   assignments: Assignment[]
-  labels?: { subdomains: string[]; keywords: string[] }
+  // needsManual: the model was not confident, so `subdomains` is empty and `suggested` is only a hint
+  labels?: { subdomains: string[]; keywords: string[]; suggested?: string[]; needsManual?: boolean }
   decision?: 'accept' | 'revise' | 'reject'
 }
 

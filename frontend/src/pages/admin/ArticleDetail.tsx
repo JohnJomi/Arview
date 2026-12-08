@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { decide, downloadManuscript, finalDecision, getSubmission, respondAssignment, submissionPdfPath, userById } from '../../lib/api'
+import { decide, downloadManuscript, finalDecision, getSubmission, getTaxonomy, respondAssignment, submissionPdfPath, userById } from '../../lib/api'
 import { RECOMMENDATION_LABEL } from '../../data/seed'
 import type { Stage, Submission, SubmissionState } from '../../data/seed'
 import { Pipeline, StatusBadge, fmtDate, fmtSize, rejectedStage } from '../../components/ui'
@@ -14,7 +14,8 @@ export default function ArticleDetail() {
   const { id = '' } = useParams()
   const [sub, setSub] = useState<Submission | null>(null)
   const [reason, setReason] = useState('')
-  const [domains, setDomains] = useState('')
+  const [domains, setDomains] = useState<string[]>([])
+  const [taxonomy, setTaxonomy] = useState<string[]>([])
   const [picked, setPicked] = useState<string[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -22,10 +23,11 @@ export default function ArticleDetail() {
 
   function show(s: Submission) {
     setSub(s)
-    setDomains(s.labels?.subdomains.join(', ') ?? '')
+    setDomains(s.labels?.subdomains ?? [])
     setPicked(s.shortlist.slice(0, 3).map((c) => c.id))
   }
   useEffect(() => { getSubmission(id).then(show).catch((e: Error) => setError(e.message)) }, [id])
+  useEffect(() => { getTaxonomy().then((t) => setTaxonomy(t.subdomains)).catch((e: Error) => setError(e.message)) }, [])
 
   async function act(call: () => Promise<Submission>) {
     setBusy(true); setError('')
@@ -78,10 +80,19 @@ export default function ArticleDetail() {
               <div className="run-head"><h3>Your decision</h3></div>
 
               {gate === 'classification' && (
-                <div className="field">
-                  <label htmlFor="domains">Subdomains (comma separated)</label>
-                  <input id="domains" type="text" value={domains} onChange={(e) => setDomains(e.target.value)} />
-                </div>
+                <fieldset className="field" style={{ border: 0, padding: 0 }}>
+                  <legend>Subdomains</legend>
+                  {sub.labels?.needsManual
+                    ? <p className="error-text" role="status">The model was not confident, so nothing is filled in. Choose the subdomain yourself.{sub.labels.suggested?.length ? <> Its best guess was: {sub.labels.suggested.join(', ')}.</> : null}</p>
+                    : <p className="cell-sub">Suggested by the model; change them if they are wrong.</p>}
+                  {taxonomy.map((name) => (
+                    <label className="check" key={name} style={{ marginBlock: '0.4rem' }}>
+                      <input type="checkbox" checked={domains.includes(name)}
+                        onChange={(e) => setDomains(e.target.checked ? [...domains, name] : domains.filter((d) => d !== name))} />
+                      <span>{name}</span>
+                    </label>
+                  ))}
+                </fieldset>
               )}
 
               {gate === 'reviewers' && <p className="cell-sub">The first two selected, by rank, are invited now. Any others are backups, invited if someone declines.</p>}
@@ -106,8 +117,8 @@ export default function ArticleDetail() {
                   <button className="btn btn-ghost" disabled={busy || noReason} onClick={() => act(() => decide(sub.id, gate, { action: 'approve', reason }))}>Confirm desk reject</button>
                 </>}
                 {gate === 'classification' && (
-                  <button className="btn btn-accent" disabled={busy || !domains.trim()}
-                    onClick={() => act(() => decide(sub.id, gate, { action: 'approve', reason, subdomains: domains.split(',') }))}>Accept labels</button>
+                  <button className="btn btn-accent" disabled={busy || !domains.length}
+                    onClick={() => act(() => decide(sub.id, gate, { action: 'approve', reason, subdomains: domains }))}>Accept labels</button>
                 )}
                 {gate === 'reviewers' && (
                   <button className="btn btn-accent" disabled={busy || !picked.length}
