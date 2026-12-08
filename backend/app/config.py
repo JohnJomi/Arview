@@ -14,3 +14,15 @@ STORAGE_DIR = Path(os.environ.get("STORAGE_DIR") or Path(__file__).resolve().par
 CLASSIFIER_DIR = Path(os.environ.get("CLASSIFIER_DIR") or Path(__file__).resolve().parent.parent / "models" / "classifier")
 # Off: an editor reviews every paper's labels (architecture.md §7.4). Turn on only once the override rate is low.
 CLASSIFIER_AUTO_ACCEPT = os.environ.get("CLASSIFIER_AUTO_ACCEPT", "") == "1"
+
+# Turnitin Core API for the plagiarism stage (turnitin.py). Off by default: the manuscript PDF leaves our servers,
+# so switch it on only after the licence and the authors' consent wording are settled. With it off the mock runs.
+TURNITIN_ENABLED = os.environ.get("TURNITIN_ENABLED", "") == "1"
+TURNITIN_URL = os.environ.get("TURNITIN_URL", "")                      # https://<tenant>.turnitin.com/api/v1
+TURNITIN_API_KEY = os.environ.get("TURNITIN_API_KEY", "")              # from the licence; never commit it
+TURNITIN_EULA_VERSION = os.environ.get("TURNITIN_EULA_VERSION", "")    # the EULA version Turnitin tells you to record
+TURNITIN_INTEGRATION_NAME = os.environ.get("TURNITIN_INTEGRATION_NAME", "Arview")
+TURNITIN_INTEGRATION_VERSION = os.environ.get("TURNITIN_INTEGRATION_VERSION", "1.0")
+TURNITIN_THRESHOLD = float(os.environ.get("TURNITIN_THRESHOLD", "0.25"))   # at or above this goes to the editor
+TURNITIN_TIMEOUT_S = float(os.environ.get("TURNITIN_TIMEOUT_S", "120"))
+TURNITIN_POLL_S = float(os.environ.get("TURNITIN_POLL_S", "3"))

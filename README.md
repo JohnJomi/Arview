@@ -38,6 +38,9 @@ End-to-end (Playwright, starts both servers itself on an `arview_e2e` database; 
 | `APP_ENV` | `development` | `production` refuses demo data |
 | `CLASSIFIER_DIR` | `backend/models/classifier/` | Trained classifier versions, and the `CURRENT` file naming the live one |
 | `CLASSIFIER_AUTO_ACCEPT` | off | Set to `1` to let a confident, agreeing classifier skip the editor's label review. Leave it off until the override rate is low |
+| `TURNITIN_ENABLED` | off | Set to `1` to run the plagiarism stage through Turnitin instead of the mock. The manuscript PDF leaves our servers, so only after the licence and consent wording are settled |
+| `TURNITIN_URL`, `TURNITIN_API_KEY`, `TURNITIN_EULA_VERSION` | unset | All three are needed once enabled (`https://<tenant>.turnitin.com/api/v1`, from the licence). Never commit the key |
+| `TURNITIN_THRESHOLD` | `0.25` | A similarity at or above this goes to the editor. Also `TURNITIN_TIMEOUT_S` (120), `TURNITIN_POLL_S` (3), `TURNITIN_INTEGRATION_NAME` (`Arview`), `TURNITIN_INTEGRATION_VERSION` (`1.0`) |
 
 Every uploaded PDF is kept as a numbered version. Back up the database and `STORAGE_DIR` together.
 If the database connection fails during an upload's commit, the PDF is kept, because the row may have been saved.
@@ -52,6 +55,15 @@ Change tables by editing `app/models.py`, then
 
 The audit table rejects updates and deletes through a trigger. A table owner can remove a trigger, so
 in production the application should connect as a user that does not own the tables.
+
+## Turnitin (plagiarism stage)
+
+`backend/app/turnitin.py` is a client for the Turnitin Core API, wired into the plagiarism stage but **off and
+never run against the real service**: the API reference comes with the licence, so the routes and field names
+(marked `# TCA:`) must be checked against it, then run once against Turnitin's sandbox, before going live.
+A score at or above the threshold, a failed check, a missing PDF or a missing setting all go to the editor;
+a paper is never passed unchecked. Only an opaque reference is sent as owner, never an author's name, and the
+app never asks Turnitin to add the manuscript to its repository. Tests use a fake server (`test_turnitin.py`).
 
 ## Classifier (subdomain labels)
 

@@ -10,7 +10,8 @@ Agents only recommend: every flagged state needs an editor action to leave.
 import hashlib
 from datetime import datetime, timezone
 
-from . import classifier, config, embeddings, scope, taxonomy
+from . import classifier, config, embeddings, scope, taxonomy, turnitin
+from .storage import files
 
 MODEL = "mock-0.1"
 STAGES = ["scope", "plagiarism", "classification", "reviewers"]
@@ -62,6 +63,43 @@ def run_scope(sub) -> bool:
 
 
 def run_plagiarism(sub) -> bool:
+    """Turnitin when it has been switched on, otherwise the stand-in below."""
+    return run_plagiarism_turnitin(sub) if config.TURNITIN_ENABLED else run_plagiarism_mock(sub)
+
+
+def _stored_pdf(sub) -> bytes | None:
+    """The latest uploaded PDF, or None for a paper that has none (seed papers)."""
+    row = getattr(sub, "row", None)
+    latest = row.files[-1] if row is not None and row.files else None
+    return files.read(latest.storage_key) if latest is not None and latest.storage_key else None
+
+
+def run_plagiarism_turnitin(sub, transport=None) -> bool:
+    """Never passes a paper it could not check: a failure, a missing PDF or a high score all go to the editor."""
+    tools = ["Turnitin Core API"]
+    threshold = config.TURNITIN_THRESHOLD
+
+    def escalate(summary: str, evidence: list[str]) -> bool:
+        _record(sub, "plagiarism", "Plagiarism Agent", None, True, summary, tools,
+                evidence + ["Check this paper for similarity by hand"], model="turnitin-tca")
+        return True
+
+    try:
+        pdf = _stored_pdf(sub)
+        if pdf is None:
+            return escalate("Turnitin could not check this paper: no PDF is stored", [])
+        result = turnitin.from_config(transport).check(ref=turnitin.opaque_ref(), pdf=pdf)
+    except turnitin.TurnitinError as exc:
+        return escalate(f"Turnitin check failed: {exc}", [])
+    flagged = result.score >= threshold
+    _record(sub, "plagiarism", "Plagiarism Agent", result.score, flagged,
+            "Turnitin similarity at or above threshold" if flagged else "Turnitin similarity below threshold", tools,
+            [f"Turnitin overall match: {result.score:.0%}", "Quotes and bibliography excluded",
+             f"Threshold: {threshold:.0%}", f"Turnitin submission: {result.submission_id}"], model="turnitin-tca")
+    return flagged
+
+
+def run_plagiarism_mock(sub) -> bool:
     flagged = _has(sub, SIMILARITY_TRIGGERS)
     raw = _score(sub, "sim", 0.38, 0.55) if flagged else _score(sub, "sim", 0.06, 0.18)
     adjusted = round(raw - 0.04, 2)
