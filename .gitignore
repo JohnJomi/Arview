@@ -14,3 +14,7 @@ demo/
 
 # uploaded manuscripts
 backend/storage/
+
+# classifier: trained models and labelled data (manuscript text) stay local
+backend/models/
+backend/training/data/
