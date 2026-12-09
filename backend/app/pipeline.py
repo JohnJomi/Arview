@@ -91,6 +91,8 @@ def run_plagiarism_turnitin(sub, transport=None) -> bool:
         result = turnitin.from_config(transport).check(ref=turnitin.opaque_ref(), pdf=pdf)
     except turnitin.TurnitinError as exc:
         return escalate(f"Turnitin check failed: {exc}", [])
+    except OSError:
+        return escalate("Turnitin could not check this paper: the stored PDF could not be read", [])
     flagged = result.score >= threshold
     _record(sub, "plagiarism", "Plagiarism Agent", result.score, flagged,
             "Turnitin similarity at or above threshold" if flagged else "Turnitin similarity below threshold", tools,
@@ -163,6 +165,13 @@ def run_classification_mock(sub) -> bool:
              "International Business": ("international", "emerging market"),
              "Organizational Behavior": ("team", "voice", "psychological", "employee")}
     pick = max(domains, key=lambda d: sum(w in text for w in hints[d]))
+    if len(domains) < len(hints):
+        # The subdomain list was changed, so the stand-in cannot be trusted: keep its guess as a hint only.
+        _needs_hand(sub, [pick])
+        _record(sub, "classification", "Classification Agent", 0.0, True,
+                f"No trained model for this subdomain list (keyword hint {pick}): assign the subdomain by hand",
+                ["Keyword stand-in (partial match)"], ["Promote a trained model to get suggestions"])
+        return True
     conf = _score(sub, "cls", 0.38, 0.55) if flagged else _score(sub, "cls", 0.76, 0.93)
     sub["labels"] = {"subdomains": [pick], "suggested": [pick], "needsManual": False, "keywords": sub["keywords"]}
     _record(sub, "classification", "Classification Agent", conf, flagged,

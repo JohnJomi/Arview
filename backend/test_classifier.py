@@ -332,6 +332,16 @@ class Serving(Base):
                                                "keywords": ["k"]})
                 self.assertIn("by hand", s["runs"][0]["summary"])
 
+    def test_the_mock_on_a_changed_subdomain_list_only_hints(self):
+        s = {"title": "A plain study of strategy", "abstract": "A", "keywords": [], "runs": [], "audit": [],
+             "labels": None}
+        with mock.patch.object(taxonomy, "subdomains", return_value=["Strategy", "Marketing"]):
+            self.assertTrue(pipeline.run_classification(s))  # always for the editor, auto-accept or not
+            with mock.patch.object(config, "CLASSIFIER_AUTO_ACCEPT", True):
+                self.assertTrue(pipeline.run_classification({**s, "runs": [], "audit": []}))
+        self.assertEqual(s["labels"], {"subdomains": [], "suggested": ["Strategy"], "needsManual": True, "keywords": []})
+        self.assertIn("by hand", s["runs"][0]["summary"])
+
     def test_without_a_model_the_mock_runs_unchanged(self):
         s = {"title": "An interdisciplinary study", "abstract": "A", "keywords": [], "runs": [], "audit": [],
              "labels": None}
@@ -441,6 +451,19 @@ class LabelCapture(Base):
         self.assertEqual(self.decide(action="approve", subdomains=["Strategy", "Strategy"]).status_code, 200)
         (row,) = self.rows()
         self.assertEqual(row.human_value, ["Strategy"])
+
+    def test_a_stale_stored_label_cannot_be_approved_by_omission(self):
+        stale = {"version": "v9", "labels": ["Legacy Area"], "confidence": 0.9, "consensus": True,
+                 "scores": {"Legacy Area": 0.9}, "per_model": {"logreg": ["Legacy Area"]}}
+        with mock.patch.object(classifier, "predict", return_value=stale):
+            self.assertEqual(self.decide(action="rerun", reason="again").status_code, 200)
+        self.assertEqual(self.c.get("/api/submissions/s2").json()["labels"]["subdomains"], ["Legacy Area"])
+        self.assertEqual(self.decide(action="approve").status_code, 422)  # nothing named: the stored label is checked
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.c.get("/api/submissions/s2").json()["state"], "CLASSIFICATION_REVIEW")
+        self.assertEqual(self.decide(action="approve", subdomains=["Strategy"]).status_code, 200)
+        (row,) = self.rows()
+        self.assertEqual((row.ai_value, row.human_value), (["Legacy Area"], ["Strategy"]))
 
     def test_the_subdomain_list_is_served_to_editors_only(self):
         body = self.c.get("/api/taxonomy").json()

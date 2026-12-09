@@ -28,6 +28,11 @@ export default function ArticleDetail() {
   }
   useEffect(() => { getSubmission(id).then(show).catch((e: Error) => setError(e.message)) }, [id])
   useEffect(() => { getTaxonomy().then((t) => setTaxonomy(t.subdomains)).catch((e: Error) => setError(e.message)) }, [])
+  // A paper classified before the subdomain list changed can hold labels the checklist no longer offers.
+  // Drop them once both requests are in, so the editor can neither be blocked by nor save a stale label.
+  useEffect(() => {
+    if (taxonomy.length) setDomains((d) => (d.every((x) => taxonomy.includes(x)) ? d : d.filter((x) => taxonomy.includes(x))))
+  }, [taxonomy, sub])
 
   async function act(call: () => Promise<Submission>) {
     setBusy(true); setError('')

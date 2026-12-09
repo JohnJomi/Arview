@@ -23,6 +23,21 @@ TURNITIN_API_KEY = os.environ.get("TURNITIN_API_KEY", "")              # from th
 TURNITIN_EULA_VERSION = os.environ.get("TURNITIN_EULA_VERSION", "")    # the EULA version Turnitin tells you to record
 TURNITIN_INTEGRATION_NAME = os.environ.get("TURNITIN_INTEGRATION_NAME", "Arview")
 TURNITIN_INTEGRATION_VERSION = os.environ.get("TURNITIN_INTEGRATION_VERSION", "1.0")
-TURNITIN_THRESHOLD = float(os.environ.get("TURNITIN_THRESHOLD", "0.25"))   # at or above this goes to the editor
-TURNITIN_TIMEOUT_S = float(os.environ.get("TURNITIN_TIMEOUT_S", "120"))
-TURNITIN_POLL_S = float(os.environ.get("TURNITIN_POLL_S", "3"))
+
+
+def _optional_float(name: str, default: float) -> float:
+    """An empty value counts as unset. A malformed one only stops startup when Turnitin is switched on."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        if TURNITIN_ENABLED:
+            raise RuntimeError(f"{name} must be a number, got {raw!r}") from None
+        return default
+
+
+TURNITIN_THRESHOLD = _optional_float("TURNITIN_THRESHOLD", 0.25)   # at or above this goes to the editor
+TURNITIN_TIMEOUT_S = _optional_float("TURNITIN_TIMEOUT_S", 120.0)
+TURNITIN_POLL_S = _optional_float("TURNITIN_POLL_S", 3.0)

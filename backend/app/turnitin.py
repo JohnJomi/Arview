@@ -44,18 +44,31 @@ Transport = Callable[[str, str, dict, Optional[bytes]], tuple[int, dict, dict]]
 """(method, url, headers, body) -> (status, response headers, parsed JSON body or {})"""
 
 
+def _decode(raw: bytes) -> dict:
+    """The JSON object in a response body. Anything else (HTML from a proxy, a truncated body) is an error."""
+    if not raw:
+        return {}
+    try:
+        payload = json.loads(raw)
+    except ValueError as exc:  # JSONDecodeError and UnicodeDecodeError both subclass it
+        raise TurnitinError("Turnitin sent a response that is not valid JSON") from exc
+    if not isinstance(payload, dict):
+        raise TurnitinError("Turnitin sent an unexpected response shape")
+    return payload
+
+
 def urllib_transport(timeout: float = 30.0) -> Transport:
     def send(method: str, url: str, headers: dict, body: Optional[bytes]):
         req = urllib.request.Request(url, data=body, method=method, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw = resp.read()
-                return resp.status, dict(resp.headers), json.loads(raw) if raw else {}
+                return resp.status, dict(resp.headers), _decode(raw)
         except urllib.error.HTTPError as exc:
             raw = exc.read()
             try:
-                return exc.code, dict(exc.headers), json.loads(raw) if raw else {}
-            except ValueError:
+                return exc.code, dict(exc.headers), _decode(raw)
+            except TurnitinError:
                 return exc.code, dict(exc.headers), {}
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise TurnitinError(f"could not reach Turnitin ({type(exc).__name__})") from exc
@@ -88,7 +101,12 @@ class Client:
         for attempt in range(4):
             status, resp_headers, payload = self.transport(method, f"{self.base}{path}", headers, body)
             if status == 429 and attempt < 3:  # TCA: rate limited; wait and retry, at most three times
-                self.sleep(min(float(resp_headers.get("Retry-After", 2 ** attempt)), 30.0))
+                lowered = {str(k).lower(): v for k, v in resp_headers.items()}
+                try:
+                    wait = float(lowered.get("retry-after", 2 ** attempt))
+                except (TypeError, ValueError):  # an HTTP-date form; fall back to backoff
+                    wait = float(2 ** attempt)
+                self.sleep(min(max(wait, 0.0), 30.0))
                 continue
             break
         if status in (401, 403):

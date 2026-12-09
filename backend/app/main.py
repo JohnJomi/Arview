@@ -194,10 +194,12 @@ def decide(sid: str, stage: str, d: Decision, session: Session = Depends(get_ses
     if stage == "classification" and d.action == "approve":
         if d.subdomains is not None and not labels:
             raise HTTPException(422, "At least one subdomain is required")
-        unknown = [x for x in labels if x not in taxonomy.subdomains()]
+        # Validate what will actually be saved: the stored labels when the request names none.
+        effective = labels or list(sub.get("labels", {}).get("subdomains") or [])
+        unknown = [x for x in effective if x not in taxonomy.subdomains()]
         if unknown:
             raise HTTPException(422, f"Not in the subdomain list: {', '.join(unknown)}")
-        if sub.get("labels", {}).get("needsManual") and not labels:
+        if not effective:
             raise HTTPException(422, "The model was not confident: choose the subdomain yourself")
 
     pipeline.audit(sub, "Editor", f"{stage}: {d.action}", reason)

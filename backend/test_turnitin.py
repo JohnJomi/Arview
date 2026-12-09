@@ -193,6 +193,102 @@ class Stage(unittest.TestCase):
             pipeline.run_plagiarism(sub)
             self.assertEqual(sub["runs"][-1]["modelVersion"], pipeline.MODEL)  # the mock
 
+    def test_an_unreadable_stored_pdf_is_escalated_not_raised(self):
+        for exc in (FileNotFoundError("/secret/path/x.pdf"), PermissionError("denied")):
+            with mock.patch.object(pipeline, "_stored_pdf", side_effect=exc):
+                flagged, run = self.run_with(FakeTCA())
+            self.assertTrue(flagged)
+            self.assertIsNone(run["score"])
+            self.assertIn("could not be read", run["summary"])
+            self.assertNotIn("/secret/path", json.dumps(run))  # no server paths shown to the editor
+
+
+class Responses(unittest.TestCase):
+    def test_a_body_that_is_not_a_json_object_is_a_turnitin_error(self):
+        for raw in (b"<html>Bad gateway</html>", b"\xff\xfe", b'{"id": ', b"[1, 2]", b'"text"'):
+            with self.assertRaises(turnitin.TurnitinError, msg=raw):
+                turnitin._decode(raw)
+        self.assertEqual(turnitin._decode(b""), {})
+        self.assertEqual(turnitin._decode(b'{"id": "x"}'), {"id": "x"})
+
+    def _urlopen_returning(self, body, status=200):
+        class Resp:
+            def __init__(self):
+                self.status = status
+                self.headers = {}
+
+            def read(self):
+                return body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        return mock.patch.object(turnitin.urllib.request, "urlopen", return_value=Resp())
+
+    def test_html_from_a_proxy_on_a_200_is_escalated_by_the_stage(self):
+        with self._urlopen_returning(b"<html>maintenance</html>"):
+            with self.assertRaises(turnitin.TurnitinError):
+                turnitin.urllib_transport()("GET", "https://t/api/v1/x", {}, None)
+        with mock.patch.object(config, "TURNITIN_ENABLED", True), \
+                mock.patch.object(config, "TURNITIN_URL", "https://tenant.turnitin.com/api/v1"), \
+                mock.patch.object(config, "TURNITIN_API_KEY", KEY), mock.patch.object(config, "TURNITIN_EULA_VERSION", "v1"), \
+                mock.patch.object(pipeline, "_stored_pdf", return_value=PDF), \
+                self._urlopen_returning(b"<html>maintenance</html>"):
+            sub = paper()
+            self.assertTrue(pipeline.run_plagiarism(sub))  # no exception: the editor gets a checkpoint
+            self.assertIn("Turnitin check failed", sub["runs"][-1]["summary"])
+            self.assertNotIn(KEY, json.dumps(sub["runs"][-1]))
+
+    def test_retry_after_is_read_whatever_its_case(self):
+        for header in ("retry-after", "RETRY-AFTER", "Retry-After"):
+            fake, clock = FakeTCA(), Clock()
+            real = fake.__call__
+            first = [True]
+
+            def transport(method, url, headers, body, real=real, first=first, header=header):
+                if method == "POST" and first[0]:
+                    first[0] = False
+                    return 429, {header: "20"}, {}
+                return real(method, url, headers, body)
+            client(transport, clock).check(ref="arview-abc", pdf=PDF)
+            self.assertEqual(clock.slept[0], 20.0, header)
+
+    def test_an_unusable_retry_after_falls_back_to_backoff(self):
+        for value in ("Wed, 21 Oct 2026 07:28:00 GMT", ""):
+            fake, clock, first = FakeTCA(), Clock(), [True]
+
+            def transport(method, url, headers, body, first=first, value=value, real=fake.__call__):
+                if method == "POST" and first[0]:
+                    first[0] = False
+                    return 429, {"Retry-After": value}, {}
+                return real(method, url, headers, body)
+            client(transport, clock).check(ref="arview-abc", pdf=PDF)
+            self.assertEqual(clock.slept[0], 1.0)
+
+    def test_empty_optional_settings_do_not_stop_startup(self):
+        import os
+        import subprocess
+        import sys
+        env = {**os.environ, "TURNITIN_TIMEOUT_S": "", "TURNITIN_POLL_S": " ", "TURNITIN_THRESHOLD": "", "TURNITIN_ENABLED": ""}
+        code = "from app import config; print(config.TURNITIN_TIMEOUT_S, config.TURNITIN_POLL_S, config.TURNITIN_THRESHOLD)"
+        out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, cwd=os.path.dirname(__file__))
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, "120.0 3.0 0.25"), out.stderr)
+
+    def test_a_malformed_setting_only_matters_when_turnitin_is_on(self):
+        import os
+        import subprocess
+        import sys
+        code = "from app import config; print(config.TURNITIN_THRESHOLD)"
+        run = lambda on: subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,  # noqa: E731
+                                        cwd=os.path.dirname(__file__),
+                                        env={**os.environ, "TURNITIN_THRESHOLD": "abc", "TURNITIN_ENABLED": on})
+        off, on = run(""), run("1")
+        self.assertEqual((off.returncode, off.stdout.strip()), (0, "0.25"))
+        self.assertNotEqual(on.returncode, 0)
+        self.assertIn("TURNITIN_THRESHOLD", on.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
