@@ -18,3 +18,6 @@ backend/storage/
 # classifier: trained models and labelled data (manuscript text) stay local
 backend/models/
 backend/training/data/
+
+# practice dataset used to build the classifier labels
+Journal_of_Global_Marketing_OpenAlex_200.xlsx
