@@ -163,6 +163,8 @@ class Persistence(unittest.TestCase):
             conn.execute(text("UPDATE assignments SET status = 'accepted' WHERE reviewer_id = 'r3'"))
             before = conn.scalar(text("SELECT workload FROM reviewers WHERE id = 'r3'"))
         command.upgrade(cfg, "head")
+        with engine.begin() as conn:  # 0004 downgrade dropped the password column; give the demo users theirs again
+            conn.execute(text("UPDATE users SET password_hash = :h"), {"h": auth.hash_password(auth.PASSWORD)})
         def workload():
             with Session() as session:
                 return session.scalar(select(Reviewer.workload).where(Reviewer.id == "r3"))

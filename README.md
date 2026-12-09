@@ -15,7 +15,7 @@ cd backend
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -c constraints.txt
 .venv/bin/alembic upgrade head     # create or update the tables
 .venv/bin/python -m app.seed       # demo accounts and papers, only into an empty database
-export DEMO_PASSWORD=...   # choose one; it is the sign-in password for the demo accounts
+export DEMO_PASSWORD=...   # choose one; the demo users all get it as their password (development only)
 .venv/bin/uvicorn app.main:app --port 8787
 
 # Web (terminal 2)
@@ -110,7 +110,22 @@ with an account (`reviewer@demo.org` = Sarah Whitfield, `reviewer2@demo.org` = A
 editor approves them on a shortlist, and can accept, decline, download the PDF and submit a report. Responses for
 reviewers without an account are still simulated from the editor view, without a report.
 
-**Do not expose the API beyond localhost.** Sign-in uses demo accounts that share
-the `DEMO_PASSWORD` you set (if unset, the API logs a random one), with no rate limiting or TLS. Authors
-only receive their own submissions, without reviewer data; editor actions need the admin role.
-Restarting the API signs everyone out.
+### Accounts
+
+- **Authors register themselves** (`/register`) with a password of at least 10 characters. **Reviewers and admins
+  are invited by an admin** (Admin > Users > Invite user). No e-mail is sent yet: the admin is shown a one-time
+  link (valid 72 hours, shown once) to hand over. The same page issues a reset link, and deactivates or
+  reactivates an account. A deactivated person is signed out at once and is not offered papers.
+- Passwords are stored as scrypt hashes. Changing or resetting one ends the sessions that were open.
+- Five wrong passwords lock that account for 15 minutes; one address that fails ten times in five minutes is
+  refused. The address limit is held in the API's memory and keys on the connecting address, so behind a proxy
+  run uvicorn with `--proxy-headers --forwarded-allow-ips=<the proxy>` (otherwise every user shares one address),
+  and repeat the limit at the proxy.
+- The demo users (`python -m app.seed`) all get `DEMO_PASSWORD`; demo data is refused in production. A database
+  created before accounts existed has no password hashes: reload the demo with `python -m app.seed --reset`, or
+  issue each real user a link.
+- Set `AUTH_SECRET` (32+ characters) in production; without it the API refuses to start there. Without it in
+  development a random key is used and a restart signs everyone out.
+
+**Do not expose the API beyond localhost yet:** there is no TLS and no e-mail yet.
+Authors only receive their own submissions, without reviewer data; editor actions need the admin role.

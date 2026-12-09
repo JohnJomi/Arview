@@ -11,7 +11,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, select, text
 
-from . import config, store
+from . import auth, config, store
 from .db import Session, engine
 from .models import Reviewer, User
 
@@ -75,8 +75,9 @@ def load() -> bool:
     with Session() as session:
         if session.scalar(select(User.id).limit(1)):
             return False
-        session.add_all(User(id=i, name=n, email=e, role=r, institution=inst, joined=date.fromisoformat(j))
-                        for i, n, e, r, inst, j in USERS)
+        demo_hash = auth.hash_password(auth.PASSWORD)  # one hash for every demo user: this is demo data only
+        session.add_all(User(id=i, name=n, email=e, role=r, institution=inst, joined=date.fromisoformat(j),
+                             password_hash=demo_hash) for i, n, e, r, inst, j in USERS)
         session.flush()
         session.add_all(Reviewer(id=i, user_id=u, name=n, institution=inst, domains=d, workload=w, cap=c)
                         for i, u, n, inst, d, w, c in REVIEWERS)

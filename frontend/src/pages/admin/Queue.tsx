@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Inbox } from 'lucide-react'
-import { getSubmissions, userById } from '../../lib/api'
+import { getSubmissions } from '../../lib/api'
 import type { Submission, SubmissionState } from '../../data/seed'
 import { Empty, StatusBadge, fmtDate } from '../../components/ui'
 
@@ -49,7 +49,7 @@ export default function Queue() {
                   <tr key={s.id}>
                     <td>
                       <div className="cell-title"><Link to={`/admin/articles/${s.id}`}>{s.title}</Link></div>
-                      <div className="cell-sub">{userById(s.authorId)?.name}</div>
+                      <div className="cell-sub">{s.authorName}</div>
                     </td>
                     <td className="wrap">{s.runs[s.runs.length - 1]?.summary}</td>
                     <td>{fmtDate(s.createdAt)}</td>

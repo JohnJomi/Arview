@@ -65,6 +65,7 @@ export interface Submission {
   journalId: string
   institution: string
   authorId: string
+  authorName?: string  // the editor's view only
   title: string
   abstract: string
   keywords: string[]

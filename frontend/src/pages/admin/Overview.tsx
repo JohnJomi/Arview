@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
-import { getSubmissions, listReviewers, listUsers, userById } from '../../lib/api'
+import { getSubmissions, listReviewers, listUsers } from '../../lib/api'
 import type { Reviewer, Submission, User } from '../../data/seed'
 import { NEEDS_EDITOR, StatusBadge, fmtDate } from '../../components/ui'
 
@@ -50,7 +50,7 @@ export default function Overview() {
               {subs.slice(0, 5).map((s) => (
                 <tr key={s.id}>
                   <td><div className="cell-title">{s.title}</div></td>
-                  <td>{userById(s.authorId)?.name ?? '—'}</td>
+                  <td>{s.authorName ?? '—'}</td>
                   <td>{fmtDate(s.createdAt)}</td>
                   <td><StatusBadge state={s.state} /></td>
                 </tr>

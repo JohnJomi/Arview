@@ -1,7 +1,7 @@
 """Tables. Change them only together with an Alembic migration."""
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -20,7 +20,25 @@ class User(Base):
     role: Mapped[str]
     institution: Mapped[str]
     joined: Mapped[date]
+    password_hash: Mapped[str | None]  # scrypt; None until an invited user sets a password
+    active: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    failed_logins: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    locked_until: Mapped[datetime | None] = mapped_column(Timestamp)
     reviewer: Mapped["Reviewer | None"] = relationship(back_populates="user")
+
+
+class AuthToken(Base):
+    """A one-time link to set a password (an invitation or a reset). Only a hash of the token is kept."""
+    __tablename__ = "auth_tokens"
+    __table_args__ = (CheckConstraint("purpose in ('invite', 'reset')", name="auth_tokens_purpose"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(unique=True)
+    purpose: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(Timestamp)
+    expires_at: Mapped[datetime] = mapped_column(Timestamp)
+    used_at: Mapped[datetime | None] = mapped_column(Timestamp)
 
 
 class Reviewer(Base):
