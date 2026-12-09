@@ -15,6 +15,7 @@ from app.db import Session
 from app.models import AuthToken, Reviewer, User
 
 GOOD = "a-long-enough-passphrase"
+EMAIL_AS_PW = "ana@uni.edu"  # a test input: a password equal to the account's own email must be refused
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -165,7 +166,7 @@ class Register(Base):
 
     def test_bad_input_is_refused_and_creates_nothing(self):
         for over in ({"password": "short"}, {"email": "not-an-email"}, {"name": "  "}, {"institution": ""},
-                     {"password": "ana@uni.edu"}, {"email": "x" * 400 + "@u.edu"}):
+                     {"password": EMAIL_AS_PW}, {"email": "x" * 400 + "@u.edu"}):
             res = self.c.post("/api/auth/register", json={**self.body, **over})
             self.assertIn(res.status_code, (422,), over)
         self.assertIsNone(self.user("ana@uni.edu"))

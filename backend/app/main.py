@@ -1,7 +1,7 @@
 """FastAPI gateway (architecture.md §10).
 
 Data is in PostgreSQL (models.py) and PDFs in file storage (storage.py).
-Accounts and passwords: auth.py. Stages other than scope are mocks unless Turnitin / a model is switched on.
+Sign-in and accounts live in auth.py. Stages other than scope are mocks unless Turnitin / a model is switched on.
 """
 import hashlib
 import uuid
