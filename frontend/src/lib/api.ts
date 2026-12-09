@@ -49,7 +49,7 @@ const post = <T,>(path: string, body: unknown) =>
 // POST /auth/login
 export async function login(email: string, password: string, role: Role): Promise<User> {
   const session = await post<Session>('/auth/login', { email, password })
-  if (session.user.role !== role) throw new Error(`This account is not registered as ${role === 'author' ? 'an author' : `a ${role}`}.`)
+  if (session.user.role !== role) throw new Error(`This account is not registered as ${role === 'reviewer' ? 'a reviewer' : `an ${role}`}.`)
   return startSession(session)
 }
 
