@@ -46,6 +46,8 @@ export default function ArticleDetail() {
   const gate = GATE[sub.state]
   const isFlag = gate === 'scope' || gate === 'plagiarism'
   const noReason = !reason.trim()
+  // Approval stays off until the subdomain list has loaded and every selected label is on it.
+  const labelsValid = taxonomy.length > 0 && domains.length > 0 && domains.every((x) => taxonomy.includes(x))
 
   return (
     <>
@@ -122,7 +124,7 @@ export default function ArticleDetail() {
                   <button className="btn btn-ghost" disabled={busy || noReason} onClick={() => act(() => decide(sub.id, gate, { action: 'approve', reason }))}>Confirm desk reject</button>
                 </>}
                 {gate === 'classification' && (
-                  <button className="btn btn-accent" disabled={busy || !domains.length}
+                  <button className="btn btn-accent" disabled={busy || !labelsValid}
                     onClick={() => act(() => decide(sub.id, gate, { action: 'approve', reason, subdomains: domains }))}>Accept labels</button>
                 )}
                 {gate === 'reviewers' && (

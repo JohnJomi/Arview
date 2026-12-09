@@ -2,7 +2,9 @@ import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 
 // Walks the classifier gate with a real promoted model: a paper it is sure about, and one it is not.
-// Run it where you can watch:  npx playwright test e2e/classifier-demo.spec.ts --headed
+// Opt-in (the default `npm run e2e` skips it; see playwright.config.ts). Needs the promoted practice model in
+// backend/models/classifier. Run it where you can watch:
+//   E2E_CLASSIFIER_DEMO=1 npx playwright test e2e/classifier-demo.spec.ts --headed
 const PASSWORD = process.env.DEMO_PASSWORD!
 const SAMPLE = fileURLToPath(new URL('../../backend/samples/01_amj_fit_empirical.pdf', import.meta.url))
 

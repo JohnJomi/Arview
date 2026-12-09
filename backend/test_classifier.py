@@ -94,6 +94,13 @@ class Base(unittest.TestCase):
 
 
 class Taxonomy(Base):
+    def test_every_topic_in_the_shipped_list_has_a_seed_reviewer(self):
+        from app import seed
+        shipped = taxonomy.subdomains(Path(__file__).parent / "app" / "taxonomy.json")
+        covered = {d for _, _, _, _, domains, _, _ in seed.REVIEWERS for d in domains}
+        self.assertEqual([t for t in shipped if t not in covered], [],
+                         "reviewer matching needs reviewer domains that use the taxonomy's names")
+
     def test_loads_and_rejects_duplicates(self):
         self.assertEqual(len(NAMES), 5)
         bad = self.tmp / "t.json"

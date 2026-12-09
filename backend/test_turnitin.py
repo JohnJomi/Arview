@@ -202,6 +202,24 @@ class Stage(unittest.TestCase):
             self.assertIn("could not be read", run["summary"])
             self.assertNotIn("/secret/path", json.dumps(run))  # no server paths shown to the editor
 
+    def test_an_unexpected_error_is_escalated_with_a_generic_message(self):
+        for exc in (KeyError("overall_match_percentage"), UnicodeEncodeError("ascii", "é", 0, 1, "bad header")):
+            with mock.patch.object(turnitin, "from_config", side_effect=exc), self.assertLogs(pipeline.log, "ERROR"):
+                flagged, run = self.run_with(FakeTCA())
+            self.assertTrue(flagged)
+            self.assertIsNone(run["score"])
+            self.assertIn("unexpected error", run["summary"])
+            self.assertNotIn("overall_match_percentage", json.dumps(run))  # the detail goes to the log only
+
+    def test_a_boolean_or_non_finite_score_is_not_a_score(self):
+        for bad in (True, False, float("nan"), float("inf"), -1, 101, "31", None):
+            fake = FakeTCA(sim_states=({"status": "COMPLETE", "overall_match_percentage": bad},))
+            with self.assertRaises(turnitin.TurnitinError, msg=repr(bad)):
+                client(fake).check(ref="arview-abc", pdf=PDF)
+        flagged, run = self.run_with(FakeTCA(sim_states=({"status": "COMPLETE", "overall_match_percentage": True},)))
+        self.assertTrue(flagged)  # a paper with a bogus score is escalated, never passed as clean
+        self.assertIn("no usable similarity score", run["summary"])
+
 
 class Responses(unittest.TestCase):
     def test_a_body_that_is_not_a_json_object_is_a_turnitin_error(self):

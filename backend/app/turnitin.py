@@ -157,7 +157,7 @@ class Client:
         report = self._wait(f"/submissions/{sid}/similarity", lambda p: p.get("status") == "COMPLETE",
                             "the similarity report")
         pct = report.get("overall_match_percentage")  # TCA: 0..100
-        if not isinstance(pct, (int, float)) or not 0 <= pct <= 100:
+        if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not 0 <= pct <= 100:
             raise TurnitinError("Turnitin returned no usable similarity score")
         return Result(submission_id=sid, score=round(pct / 100, 4), raw=report)
 

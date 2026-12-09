@@ -26,14 +26,14 @@ USERS = [  # id, name, email, role, institution, joined
 ]
 
 REVIEWERS = [  # id, user id, name, institution, domains, workload, cap
-    ("r1", "u5", "Sarah Whitfield", "Wharton School", ["Organizational Behavior", "Leadership"], 2, 4),
-    ("r2", None, "Hiroshi Tanaka", "Hitotsubashi University", ["Strategy", "International Business"], 3, 3),
-    ("r3", "u7", "Amara Nwosu", "INSEAD", ["Entrepreneurship", "Innovation"], 1, 4),
-    ("r4", None, "Carlos Medina", "IE Business School", ["Human Resource Management"], 0, 3),
-    ("r5", None, "Elena Petrova", "London Business School", ["Strategy", "Corporate Governance"], 2, 5),
-    ("r7", None, "Fatima Al-Sayed", "KFUPM", ["International Business"], 1, 3),
-    ("r8", None, "Ravi Menon", "IIM Ahmedabad", ["Entrepreneurship", "Family Business"], 2, 4),
-    ("r11", None, "Grace Mbeki", "University of Cape Town", ["Human Resource Management"], 1, 3),
+    ("r1", "u5", "Sarah Whitfield", "Wharton School", ["Organizational Behavior", "Leadership", "Consumer Behavior in Brand Consumption and Identification"], 2, 4),
+    ("r2", None, "Hiroshi Tanaka", "Hitotsubashi University", ["Strategy", "International Business", "International Business and FDI", "Cultural Differences and Values"], 3, 3),
+    ("r3", "u7", "Amara Nwosu", "INSEAD", ["Entrepreneurship", "Innovation", "Technology Adoption and User Behaviour"], 1, 4),
+    ("r4", None, "Carlos Medina", "IE Business School", ["Human Resource Management", "Customer Service Quality and Loyalty"], 0, 3),
+    ("r5", None, "Elena Petrova", "London Business School", ["Strategy", "Corporate Governance", "Marketing and Advertising Strategies", "Environmental Sustainability in Business"], 2, 5),
+    ("r7", None, "Fatima Al-Sayed", "KFUPM", ["International Business", "International Business and FDI"], 1, 3),
+    ("r8", None, "Ravi Menon", "IIM Ahmedabad", ["Entrepreneurship", "Family Business", "Digital Marketing and Social Media"], 2, 4),
+    ("r11", None, "Grace Mbeki", "University of Cape Town", ["Human Resource Management", "Customer Service Quality and Loyalty"], 1, 3),
 ]
 
 SUBMISSIONS = [

@@ -8,10 +8,13 @@ steer them into a human checkpoint so each branch can be shown.
 Agents only recommend: every flagged state needs an editor action to leave.
 """
 import hashlib
+import logging
 from datetime import datetime, timezone
 
 from . import classifier, config, embeddings, scope, taxonomy, turnitin
 from .storage import files
+
+log = logging.getLogger(__name__)
 
 MODEL = "mock-0.1"
 STAGES = ["scope", "plagiarism", "classification", "reviewers"]
@@ -93,6 +96,9 @@ def run_plagiarism_turnitin(sub, transport=None) -> bool:
         return escalate(f"Turnitin check failed: {exc}", [])
     except OSError:
         return escalate("Turnitin could not check this paper: the stored PDF could not be read", [])
+    except Exception:  # noqa: BLE001  A failed check must never pass or abort the upload: the editor decides.
+        log.exception("Unexpected error in the Turnitin plagiarism check")  # the detail stays in the log
+        return escalate("Turnitin could not check this paper: an unexpected error occurred", [])
     flagged = result.score >= threshold
     _record(sub, "plagiarism", "Plagiarism Agent", result.score, flagged,
             "Turnitin similarity at or above threshold" if flagged else "Turnitin similarity below threshold", tools,

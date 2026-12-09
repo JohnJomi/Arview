@@ -7,6 +7,9 @@ process.env.DEMO_PASSWORD = PASSWORD
 
 export default defineConfig({
   testDir: './e2e',
+  // The classifier walkthrough needs the promoted practice model and is slow (slowMo), so it is opt-in:
+  //   E2E_CLASSIFIER_DEMO=1 npx playwright test e2e/classifier-demo.spec.ts --headed
+  testIgnore: process.env.E2E_CLASSIFIER_DEMO ? [] : ['**/classifier-demo.spec.ts'],
   timeout: 60_000,
   workers: 1,
   use: { baseURL: 'http://localhost:5173', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
