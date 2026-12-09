@@ -8,9 +8,13 @@ steer them into a human checkpoint so each branch can be shown.
 Agents only recommend: every flagged state needs an editor action to leave.
 """
 import hashlib
+import logging
 from datetime import datetime, timezone
 
-from . import classifier, config, embeddings, scope
+from . import classifier, config, embeddings, scope, taxonomy, turnitin
+from .storage import files
+
+log = logging.getLogger(__name__)
 
 MODEL = "mock-0.1"
 STAGES = ["scope", "plagiarism", "classification", "reviewers"]
@@ -62,6 +66,48 @@ def run_scope(sub) -> bool:
 
 
 def run_plagiarism(sub) -> bool:
+    """Turnitin when it has been switched on, otherwise the stand-in below."""
+    return run_plagiarism_turnitin(sub) if config.TURNITIN_ENABLED else run_plagiarism_mock(sub)
+
+
+def _stored_pdf(sub) -> bytes | None:
+    """The latest uploaded PDF, or None for a paper that has none (seed papers)."""
+    row = getattr(sub, "row", None)
+    latest = row.files[-1] if row is not None and row.files else None
+    return files.read(latest.storage_key) if latest is not None and latest.storage_key else None
+
+
+def run_plagiarism_turnitin(sub, transport=None) -> bool:
+    """Never passes a paper it could not check: a failure, a missing PDF or a high score all go to the editor."""
+    tools = ["Turnitin Core API"]
+    threshold = config.TURNITIN_THRESHOLD
+
+    def escalate(summary: str, evidence: list[str]) -> bool:
+        _record(sub, "plagiarism", "Plagiarism Agent", None, True, summary, tools,
+                evidence + ["Check this paper for similarity by hand"], model="turnitin-tca")
+        return True
+
+    try:
+        pdf = _stored_pdf(sub)
+        if pdf is None:
+            return escalate("Turnitin could not check this paper: no PDF is stored", [])
+        result = turnitin.from_config(transport).check(ref=turnitin.opaque_ref(), pdf=pdf)
+    except turnitin.TurnitinError as exc:
+        return escalate(f"Turnitin check failed: {exc}", [])
+    except OSError:
+        return escalate("Turnitin could not check this paper: the stored PDF could not be read", [])
+    except Exception:  # noqa: BLE001  A failed check must never pass or abort the upload: the editor decides.
+        log.exception("Unexpected error in the Turnitin plagiarism check")  # the detail stays in the log
+        return escalate("Turnitin could not check this paper: an unexpected error occurred", [])
+    flagged = result.score >= threshold
+    _record(sub, "plagiarism", "Plagiarism Agent", result.score, flagged,
+            "Turnitin similarity at or above threshold" if flagged else "Turnitin similarity below threshold", tools,
+            [f"Turnitin overall match: {result.score:.0%}", "Quotes and bibliography excluded",
+             f"Threshold: {threshold:.0%}", f"Turnitin submission: {result.submission_id}"], model="turnitin-tca")
+    return flagged
+
+
+def run_plagiarism_mock(sub) -> bool:
     flagged = _has(sub, SIMILARITY_TRIGGERS)
     raw = _score(sub, "sim", 0.38, 0.55) if flagged else _score(sub, "sim", 0.06, 0.18)
     adjusted = round(raw - 0.04, 2)
@@ -73,21 +119,36 @@ def run_plagiarism(sub) -> bool:
     return flagged
 
 
+def _needs_hand(sub, suggested: list[str]) -> None:
+    """Leave the labels empty: the editor must pick them. The model's guess is kept as a hint."""
+    sub["labels"] = {"subdomains": [], "suggested": suggested, "needsManual": True, "keywords": sub["keywords"]}
+
+
 def run_classification(sub) -> bool:
-    """A trained model when a person has promoted one, otherwise the stand-in below."""
+    """A trained model when a person has promoted one, otherwise the stand-in below.
+
+    The model is only trusted when its ensemble agrees and is confident (the threshold was chosen on held-out
+    papers when it was trained). Otherwise no label is filled in and the editor assigns it by hand."""
     try:
         r = classifier.predict(sub["title"], sub["abstract"])
     except (classifier.Unavailable, embeddings.Unavailable):
         return run_classification_mock(sub)
-    # Suggest-only (architecture.md §7.4): the editor reviews every paper's labels until auto-accept is on.
-    flagged = not (r["consensus"] and config.CLASSIFIER_AUTO_ACCEPT)
     names = ", ".join(r["labels"])
-    sub["labels"] = {"subdomains": r["labels"], "keywords": sub["keywords"]}
-    summary = f"Models agree on {names}" if r["consensus"] else f"Models disagree; suggested {names}"
+    if r["consensus"]:
+        sub["labels"] = {"subdomains": r["labels"], "suggested": r["labels"], "needsManual": False,
+                         "keywords": sub["keywords"]}
+        # Suggest-only (architecture.md §7.4): the editor reviews every paper's labels until auto-accept is on.
+        flagged = not config.CLASSIFIER_AUTO_ACCEPT
+        summary = f"Models agree on {names}"
+    else:
+        _needs_hand(sub, r["labels"])
+        flagged = True
+        summary = f"Not confident (best guess {names}, {r['confidence']:.0%}): assign the subdomain by hand"
     evidence = [f"{label}: {score:.0%}" for label, score in sorted(r["scores"].items(), key=lambda kv: -kv[1])]
     evidence += [f"{m}: {', '.join(labels)}" for m, labels in r["per_model"].items()]
-    evidence.append("Suggestion only: an editor reviews every paper's labels"
-                    if flagged else "Models agree with high confidence: labels accepted without review")
+    evidence.append("Models agree with high confidence: labels accepted without review" if not flagged
+                    else "Suggestion only: an editor reviews every paper's labels" if r["consensus"]
+                    else "Not confident: no label was filled in; the editor assigns it")
     _record(sub, "classification", "Classification Agent", r["confidence"], flagged, summary,
             ["SPECTER2 embeddings", "LogReg", "MLP", "Gradient boosting"], evidence, model=r["version"])
     return flagged
@@ -95,16 +156,30 @@ def run_classification(sub) -> bool:
 
 def run_classification_mock(sub) -> bool:
     flagged = _has(sub, LOW_CONSENSUS_TRIGGERS)
-    domains = ["Strategy", "Entrepreneurship", "Human Resource Management",
-               "International Business", "Organizational Behavior"]
+    # The stand-in only knows the original five areas; it can only name those the taxonomy still has.
+    domains = [d for d in ("Strategy", "Entrepreneurship", "Human Resource Management",
+                           "International Business", "Organizational Behavior") if d in taxonomy.subdomains()]
+    if not domains:
+        _needs_hand(sub, [])
+        _record(sub, "classification", "Classification Agent", 0.0, True,
+                "No trained model for this subdomain list: assign the subdomain by hand",
+                ["Keyword stand-in (no match)"], ["Promote a trained model to get suggestions"])
+        return True
     text = f"{sub['title']} {sub['abstract']} {' '.join(sub['keywords'])}".lower()
     hints = {"Strategy": ("strateg", "board", "governance"), "Entrepreneurship": ("founder", "venture", "entrepreneur"),
              "Human Resource Management": ("hr ", "turnover", "commitment", "gig"),
              "International Business": ("international", "emerging market"),
              "Organizational Behavior": ("team", "voice", "psychological", "employee")}
     pick = max(domains, key=lambda d: sum(w in text for w in hints[d]))
+    if len(domains) < len(hints):
+        # The subdomain list was changed, so the stand-in cannot be trusted: keep its guess as a hint only.
+        _needs_hand(sub, [pick])
+        _record(sub, "classification", "Classification Agent", 0.0, True,
+                f"No trained model for this subdomain list (keyword hint {pick}): assign the subdomain by hand",
+                ["Keyword stand-in (partial match)"], ["Promote a trained model to get suggestions"])
+        return True
     conf = _score(sub, "cls", 0.38, 0.55) if flagged else _score(sub, "cls", 0.76, 0.93)
-    sub["labels"] = {"subdomains": [pick], "keywords": sub["keywords"]}
+    sub["labels"] = {"subdomains": [pick], "suggested": [pick], "needsManual": False, "keywords": sub["keywords"]}
     _record(sub, "classification", "Classification Agent", conf, flagged,
             f"Models disagree; suggested {pick}" if flagged else f"Consensus on {pick}",
             ["LogReg", "MLP"] + (["XGBoost (called to break tie)"] if flagged else []),

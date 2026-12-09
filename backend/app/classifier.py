@@ -15,7 +15,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import config, embeddings
+from . import config, embeddings, taxonomy
 
 MODEL_FILE = "model.joblib"
 CURRENT_FILE = "CURRENT"
@@ -102,7 +102,12 @@ def load(directory: Optional[Path] = None) -> dict:
                 raise Unavailable(f"Promoted classifier '{version}' could not be loaded: {exc}") from exc
             _loaded.clear()  # one model at a time: promoting another replaces it
             _loaded[path] = art
-    return _loaded[path]
+    art = _loaded[path]
+    # A model only answers in the subdomains it was trained on. If the list has changed since, its labels
+    # would mean nothing to the editor or to reviewer matching, so it is not used.
+    if list(art["labels"]) != taxonomy.subdomains():
+        raise Unavailable(f"Promoted classifier '{version}' was trained on a different subdomain list")
+    return art
 
 
 def reset() -> None:

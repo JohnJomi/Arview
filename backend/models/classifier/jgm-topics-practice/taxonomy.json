@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "note": "practice run: OpenAlex primary topics, NOT the real taxonomy",
+ "subdomains": [
+  "International Business and FDI",
+  "Consumer Behavior in Brand Consumption and Identification",
+  "Digital Marketing and Social Media",
+  "Environmental Sustainability in Business",
+  "Customer Service Quality and Loyalty",
+  "Marketing and Advertising Strategies",
+  "Cultural Differences and Values",
+  "Technology Adoption and User Behaviour"
+ ]
+}

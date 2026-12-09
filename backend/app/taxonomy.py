@@ -1,8 +1,10 @@
 """The subdomain list, kept as data (architecture.md §4) so faculty can change it without code."""
 import json
+import os
 from pathlib import Path
 
-PATH = Path(__file__).parent / "taxonomy.json"
+# TAXONOMY_FILE lets tests (and a second journal) use another list without touching this one.
+PATH = Path(os.environ.get("TAXONOMY_FILE") or Path(__file__).parent / "taxonomy.json")
 
 
 def load(path: Path = PATH) -> dict:

@@ -94,6 +94,13 @@ class Base(unittest.TestCase):
 
 
 class Taxonomy(Base):
+    def test_every_topic_in_the_shipped_list_has_a_seed_reviewer(self):
+        from app import seed
+        shipped = taxonomy.subdomains(Path(__file__).parent / "app" / "taxonomy.json")
+        covered = {d for _, _, _, _, domains, _, _ in seed.REVIEWERS for d in domains}
+        self.assertEqual([t for t in shipped if t not in covered], [],
+                         "reviewer matching needs reviewer domains that use the taxonomy's names")
+
     def test_loads_and_rejects_duplicates(self):
         self.assertEqual(len(NAMES), 5)
         bad = self.tmp / "t.json"
@@ -256,6 +263,17 @@ class Serving(Base):
         self.assertEqual(set(result["scores"]), set(NAMES))
         self.assertIsInstance(result["consensus"], bool)
 
+    def test_a_model_for_another_subdomain_list_is_not_used(self):
+        self.trained()
+        promote.promote("v1", self.tmp / "models")
+        classifier.predict("A Strategy study", "A paper on Strategy.")  # fine while the lists match
+        with mock.patch.object(taxonomy, "subdomains", return_value=["Marketing", "Finance"]):
+            with self.assertRaises(classifier.Unavailable):
+                classifier.predict("A Strategy study", "A paper on Strategy.")
+            s = {"title": "T", "abstract": "A", "keywords": [], "runs": [], "audit": [], "labels": None}
+            self.assertTrue(pipeline.run_classification(s))  # the stand-in runs, and cannot name these areas
+            self.assertEqual((s["labels"]["subdomains"], s["labels"]["needsManual"]), ([], True))
+
     def test_a_corrupt_model_falls_back_instead_of_blocking_papers(self):
         (self.tmp / "models" / "bad").mkdir(parents=True)
         (self.tmp / "models" / "bad" / "model.joblib").write_bytes(b"truncated, not a model")
@@ -306,6 +324,30 @@ class Serving(Base):
                 disagree = dict(canned, consensus=False)
                 with mock.patch.object(classifier, "predict", return_value=disagree):
                     self.assertTrue(pipeline.run_classification(sub()))  # no consensus: always flagged
+
+    def test_an_unsure_model_fills_in_no_label(self):
+        sub = lambda: {"title": "T", "abstract": "A", "keywords": ["k"], "runs": [], "audit": [], "labels": None}  # noqa: E731
+        unsure = {"version": "v9", "labels": ["Strategy"], "confidence": 0.31, "consensus": False,
+                  "scores": {"Strategy": 0.31}, "per_model": {"logreg": ["Strategy"], "mlp": ["Entrepreneurship"],
+                                                               "boosting": ["Strategy"]}}
+        for auto in (False, True):
+            with mock.patch.object(classifier, "predict", return_value=unsure), \
+                    mock.patch.object(config, "CLASSIFIER_AUTO_ACCEPT", auto):
+                s = sub()
+                self.assertTrue(pipeline.run_classification(s))  # always for the editor, auto-accept or not
+                self.assertEqual(s["labels"], {"subdomains": [], "suggested": ["Strategy"], "needsManual": True,
+                                               "keywords": ["k"]})
+                self.assertIn("by hand", s["runs"][0]["summary"])
+
+    def test_the_mock_on_a_changed_subdomain_list_only_hints(self):
+        s = {"title": "A plain study of strategy", "abstract": "A", "keywords": [], "runs": [], "audit": [],
+             "labels": None}
+        with mock.patch.object(taxonomy, "subdomains", return_value=["Strategy", "Marketing"]):
+            self.assertTrue(pipeline.run_classification(s))  # always for the editor, auto-accept or not
+            with mock.patch.object(config, "CLASSIFIER_AUTO_ACCEPT", True):
+                self.assertTrue(pipeline.run_classification({**s, "runs": [], "audit": []}))
+        self.assertEqual(s["labels"], {"subdomains": [], "suggested": ["Strategy"], "needsManual": True, "keywords": []})
+        self.assertIn("by hand", s["runs"][0]["summary"])
 
     def test_without_a_model_the_mock_runs_unchanged(self):
         s = {"title": "An interdisciplinary study", "abstract": "A", "keywords": [], "runs": [], "audit": [],
@@ -388,6 +430,52 @@ class LabelCapture(Base):
         (line,) = out.read_text().splitlines()
         self.assertEqual(json.loads(line)["subdomains"], ["International Business"])
         self.assertEqual(len(dataset.load(out).rows), 1)  # and the loader keeps it
+
+    def unsure_rerun(self):
+        unsure = {"version": "v9", "labels": ["Strategy"], "confidence": 0.31, "consensus": False,
+                  "scores": {"Strategy": 0.31}, "per_model": {"logreg": ["Strategy"], "mlp": ["Strategy"],
+                                                               "boosting": ["Strategy"]}}
+        with mock.patch.object(classifier, "predict", return_value=unsure):
+            self.assertEqual(self.decide(action="rerun", reason="again").status_code, 200)
+
+    def test_an_unsure_model_means_the_editor_must_choose(self):
+        self.unsure_rerun()
+        labels = self.c.get("/api/submissions/s2").json()["labels"]
+        self.assertEqual((labels["subdomains"], labels["suggested"], labels["needsManual"]), ([], ["Strategy"], True))
+        self.assertEqual(self.decide(action="approve").status_code, 422)  # nothing chosen
+        self.assertEqual(self.decide(action="approve", subdomains=["Marketing"]).status_code, 422)  # not in the list
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.decide(action="approve", subdomains=["Entrepreneurship"]).status_code, 200)
+        (row,) = self.rows()  # what the model guessed, beside what the editor chose
+        self.assertEqual((row.ai_value, row.human_value, row.model_version), (["Strategy"], ["Entrepreneurship"], "v9"))
+        done = self.c.get("/api/submissions/s2").json()
+        self.assertEqual((done["labels"]["subdomains"], done["labels"]["needsManual"]), (["Entrepreneurship"], False))
+        self.assertIn("labels assigned by hand", [a["event"] for a in done["audit"]])
+
+    def test_only_listed_subdomains_are_accepted(self):
+        self.assertEqual(self.decide(action="approve", subdomains=["Strategy", "Marketing"]).status_code, 422)
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.decide(action="approve", subdomains=["Strategy", "Strategy"]).status_code, 200)
+        (row,) = self.rows()
+        self.assertEqual(row.human_value, ["Strategy"])
+
+    def test_a_stale_stored_label_cannot_be_approved_by_omission(self):
+        stale = {"version": "v9", "labels": ["Legacy Area"], "confidence": 0.9, "consensus": True,
+                 "scores": {"Legacy Area": 0.9}, "per_model": {"logreg": ["Legacy Area"]}}
+        with mock.patch.object(classifier, "predict", return_value=stale):
+            self.assertEqual(self.decide(action="rerun", reason="again").status_code, 200)
+        self.assertEqual(self.c.get("/api/submissions/s2").json()["labels"]["subdomains"], ["Legacy Area"])
+        self.assertEqual(self.decide(action="approve").status_code, 422)  # nothing named: the stored label is checked
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.c.get("/api/submissions/s2").json()["state"], "CLASSIFICATION_REVIEW")
+        self.assertEqual(self.decide(action="approve", subdomains=["Strategy"]).status_code, 200)
+        (row,) = self.rows()
+        self.assertEqual((row.ai_value, row.human_value), (["Legacy Area"], ["Strategy"]))
+
+    def test_the_subdomain_list_is_served_to_editors_only(self):
+        body = self.c.get("/api/taxonomy").json()
+        self.assertEqual(body["subdomains"], NAMES)
+        self.assertIn(TestClient(main.app).get("/api/taxonomy").status_code, (401, 403))
 
     def test_a_rejected_request_records_nothing(self):
         self.assertEqual(self.decide(action="approve", subdomains=["  "]).status_code, 422)

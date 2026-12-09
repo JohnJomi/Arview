@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "note": "Fixed list for the tests; the real one is app/taxonomy.json.",
+  "subdomains": [
+    "Organizational Behavior",
+    "Human Resource Management",
+    "Strategy",
+    "Entrepreneurship",
+    "International Business"
+  ]
+}

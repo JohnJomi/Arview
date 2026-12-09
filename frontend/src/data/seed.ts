@@ -76,7 +76,8 @@ export interface Submission {
   audit: AuditEntry[]
   shortlist: Candidate[]
   assignments: Assignment[]
-  labels?: { subdomains: string[]; keywords: string[] }
+  // needsManual: the model was not confident, so `subdomains` is empty and `suggested` is only a hint
+  labels?: { subdomains: string[]; keywords: string[]; suggested?: string[]; needsManual?: boolean }
   decision?: 'accept' | 'revise' | 'reject'
 }
 
@@ -103,16 +104,16 @@ const r = (id: string, name: string, email: string, institution: string, domains
   ({ id, name, email, institution, domains, workload, workloadCap, active })
 
 export const REVIEWERS: Reviewer[] = [
-  r('r1', 'Sarah Whitfield', 'reviewer@demo.org', 'Wharton School', ['Organizational Behavior', 'Leadership'], 2, 4),
-  r('r2', 'Hiroshi Tanaka', 'h.tanaka@hit-u.ac.jp', 'Hitotsubashi University', ['Strategy', 'International Business'], 3, 3),
+  r('r1', 'Sarah Whitfield', 'reviewer@demo.org', 'Wharton School', ['Organizational Behavior', 'Leadership', 'Consumer Behavior in Brand Consumption and Identification'], 2, 4),
+  r('r2', 'Hiroshi Tanaka', 'h.tanaka@hit-u.ac.jp', 'Hitotsubashi University', ['Strategy', 'International Business', 'International Business and FDI', 'Cultural Differences and Values'], 3, 3),
   r('r3', 'Amara Nwosu', 'reviewer2@demo.org', 'INSEAD', ['Entrepreneurship', 'Innovation'], 1, 4),
-  r('r4', 'Carlos Medina', 'cmedina@ie.edu', 'IE Business School', ['Human Resource Management'], 0, 3),
-  r('r5', 'Elena Petrova', 'e.petrova@lbs.edu', 'London Business School', ['Strategy', 'Corporate Governance'], 2, 5),
+  r('r4', 'Carlos Medina', 'cmedina@ie.edu', 'IE Business School', ['Human Resource Management', 'Customer Service Quality and Loyalty'], 0, 3),
+  r('r5', 'Elena Petrova', 'e.petrova@lbs.edu', 'London Business School', ['Strategy', 'Corporate Governance', 'Marketing and Advertising Strategies', 'Environmental Sustainability in Business'], 2, 5),
   r('r6', 'James Holloway', 'jholloway@stanford.edu', 'Stanford GSB', ['Organizational Theory', 'Networks'], 4, 4),
   r('r7', 'Fatima Al-Sayed', 'f.alsayed@kfupm.edu.sa', 'KFUPM', ['International Business', 'Emerging Markets'], 1, 3),
   r('r8', 'Ravi Menon', 'ravi.menon@iima.ac.in', 'IIM Ahmedabad', ['Entrepreneurship', 'Family Business'], 2, 4),
   r('r9', 'Ingrid Solberg', 'ingrid.solberg@bi.no', 'BI Norwegian Business School', ['Organizational Behavior', 'Teams'], 0, 2, false),
   r('r10', 'Thomas Reed', 't.reed@mit.edu', 'MIT Sloan', ['Technology Management', 'Innovation'], 3, 4),
-  r('r11', 'Grace Mbeki', 'g.mbeki@uct.ac.za', 'University of Cape Town', ['Human Resource Management', 'Diversity'], 1, 3),
+  r('r11', 'Grace Mbeki', 'g.mbeki@uct.ac.za', 'University of Cape Town', ['Human Resource Management', 'Diversity', 'Customer Service Quality and Loyalty'], 1, 3),
   r('r12', 'Marco Bianchi', 'marco.bianchi@unibocconi.it', 'Bocconi University', ['Strategy', 'Mergers & Acquisitions'], 2, 3),
 ]

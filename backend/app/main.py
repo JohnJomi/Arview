@@ -13,7 +13,7 @@ from fastapi.responses import Response as FileDownload
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
-from . import auth, pipeline, scope, store
+from . import auth, pipeline, scope, store, taxonomy
 from .db import get_session
 from .models import CorrectionLabel
 from .storage import files
@@ -148,6 +148,13 @@ def create_submission(  # not async: extraction, the model and the database all 
     return author_view(sub)
 
 
+@app.get("/api/taxonomy", dependencies=editor)
+def get_taxonomy():
+    """The subdomains an editor may assign."""
+    data = taxonomy.load()
+    return {"version": data["version"], "subdomains": data["subdomains"]}
+
+
 class Decision(BaseModel):
     action: Literal["approve", "override", "rerun"]
     reason: str = ""
@@ -183,9 +190,17 @@ def decide(sid: str, stage: str, d: Decision, session: Session = Depends(get_ses
         chosen = [r for r in sub["shortlist"] if r["id"] in wanted]
         if not chosen or len(chosen) != len(wanted):
             raise HTTPException(422, "Choose at least one reviewer from the shortlist")
-    labels = [x.strip() for x in d.subdomains or [] if x.strip()]
-    if stage == "classification" and d.action == "approve" and d.subdomains is not None and not labels:
-        raise HTTPException(422, "At least one subdomain is required")
+    labels = list(dict.fromkeys(x.strip() for x in d.subdomains or [] if x.strip()))
+    if stage == "classification" and d.action == "approve":
+        if d.subdomains is not None and not labels:
+            raise HTTPException(422, "At least one subdomain is required")
+        # Validate what will actually be saved: the stored labels when the request names none.
+        effective = labels or list(sub.get("labels", {}).get("subdomains") or [])
+        unknown = [x for x in effective if x not in taxonomy.subdomains()]
+        if unknown:
+            raise HTTPException(422, f"Not in the subdomain list: {', '.join(unknown)}")
+        if not effective:
+            raise HTTPException(422, "The model was not confident: choose the subdomain yourself")
 
     pipeline.audit(sub, "Editor", f"{stage}: {d.action}", reason)
     if d.action == "rerun":
@@ -196,11 +211,15 @@ def decide(sid: str, stage: str, d: Decision, session: Session = Depends(get_ses
         else:
             pipeline.advance(sub, pipeline.STAGES[pipeline.STAGES.index(stage) + 1])
     elif stage == "classification":
-        suggested = list(sub["labels"]["subdomains"])
-        final = labels or suggested
-        if final != suggested:
+        # The model's own guess, even when it was too unsure to fill the labels in.
+        suggested = list(sub["labels"].get("suggested") or sub["labels"]["subdomains"])
+        final = labels or list(sub["labels"]["subdomains"])
+        if sub["labels"].get("needsManual"):
+            pipeline.audit(sub, "Editor", "labels assigned by hand", ", ".join(final))
+        elif final != suggested:
             pipeline.audit(sub, "Editor", "labels corrected", f"{', '.join(suggested)} -> {', '.join(final)}")
-            sub["labels"]["subdomains"] = final
+        sub["labels"]["subdomains"] = final
+        sub["labels"]["needsManual"] = False
         # Training data: the editor's labels beside the model's, whether or not they differ.
         run = next(r for r in reversed(sub["runs"]) if r["stage"] == "classification")
         session.add(CorrectionLabel(

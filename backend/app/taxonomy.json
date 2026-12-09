@@ -1,11 +1,14 @@
 {
-  "version": 1,
-  "note": "Starting list, to be confirmed by faculty. Names must match the reviewer domains used for matching.",
+  "version": 2,
+  "note": "Eight OpenAlex primary topics from the Journal of Global Marketing practice dataset. Replace with the faculty-confirmed list and retrain before relying on it. Names must match the reviewer domains used for matching.",
   "subdomains": [
-    "Organizational Behavior",
-    "Human Resource Management",
-    "Strategy",
-    "Entrepreneurship",
-    "International Business"
+    "International Business and FDI",
+    "Consumer Behavior in Brand Consumption and Identification",
+    "Digital Marketing and Social Media",
+    "Environmental Sustainability in Business",
+    "Customer Service Quality and Loyalty",
+    "Marketing and Advertising Strategies",
+    "Cultural Differences and Values",
+    "Technology Adoption and User Behaviour"
   ]
 }
