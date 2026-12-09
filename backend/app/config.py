@@ -1,4 +1,5 @@
 """Settings from the environment. Defaults suit local development only."""
+import math
 import os
 from pathlib import Path
 
@@ -25,19 +26,25 @@ TURNITIN_INTEGRATION_NAME = os.environ.get("TURNITIN_INTEGRATION_NAME", "Arview"
 TURNITIN_INTEGRATION_VERSION = os.environ.get("TURNITIN_INTEGRATION_VERSION", "1.0")
 
 
-def _optional_float(name: str, default: float) -> float:
-    """An empty value counts as unset. A malformed one only stops startup when Turnitin is switched on."""
+def _optional_float(name: str, default: float, low: float, high: float = math.inf, *, low_strict: bool = False) -> float:
+    """An empty value counts as unset. A value that is not a finite number in range only stops startup when
+    Turnitin is switched on; with it off the default is used and nothing is sent anywhere."""
     raw = os.environ.get(name, "").strip()
     if not raw:
         return default
     try:
-        return float(raw)
+        value = float(raw)
     except ValueError:
-        if TURNITIN_ENABLED:
-            raise RuntimeError(f"{name} must be a number, got {raw!r}") from None
-        return default
+        value = math.nan
+    above_low = value > low if low_strict else value >= low
+    if math.isfinite(value) and above_low and value <= high:
+        return value
+    if TURNITIN_ENABLED:
+        bound = ("greater than" if low_strict else "at least") + f" {low:g}"
+        raise RuntimeError(f"{name} must be a finite number {bound} and at most {high:g}, got {raw!r}")
+    return default
 
 
-TURNITIN_THRESHOLD = _optional_float("TURNITIN_THRESHOLD", 0.25)   # at or above this goes to the editor
-TURNITIN_TIMEOUT_S = _optional_float("TURNITIN_TIMEOUT_S", 120.0)
-TURNITIN_POLL_S = _optional_float("TURNITIN_POLL_S", 3.0)
+TURNITIN_THRESHOLD = _optional_float("TURNITIN_THRESHOLD", 0.25, 0.0, 1.0)   # at or above this goes to the editor
+TURNITIN_TIMEOUT_S = _optional_float("TURNITIN_TIMEOUT_S", 120.0, 0.0, low_strict=True)
+TURNITIN_POLL_S = _optional_float("TURNITIN_POLL_S", 3.0, 0.0)

@@ -289,6 +289,105 @@ class Responses(unittest.TestCase):
         self.assertNotEqual(on.returncode, 0)
         self.assertIn("TURNITIN_THRESHOLD", on.stderr)
 
+    def test_a_response_cut_short_mid_body_is_a_turnitin_error(self):
+        import http.client
+        import urllib.error
+
+        class Cut:
+            status, headers = 200, {}
+
+            def read(self):
+                raise http.client.IncompleteRead(b"partial")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        with mock.patch.object(turnitin.urllib.request, "urlopen", return_value=Cut()):
+            with self.assertRaises(turnitin.TurnitinError) as ctx:
+                turnitin.urllib_transport()("GET", "https://t/api/v1/x", {}, None)
+        self.assertIn("IncompleteRead", str(ctx.exception))
+        self.assertNotIn("partial", str(ctx.exception))  # nothing from the body in the message
+
+        err = urllib.error.HTTPError("https://t/api/v1/x", 503, "busy", {}, None)
+        err.read = mock.Mock(side_effect=http.client.IncompleteRead(b""))
+        with mock.patch.object(turnitin.urllib.request, "urlopen", side_effect=err):
+            status, _, payload = turnitin.urllib_transport()("GET", "https://t/api/v1/x", {}, None)
+        self.assertEqual((status, payload), (503, {}))  # an unreadable error body keeps the status code
+
+    def test_a_truncated_body_in_the_stage_is_escalated(self):
+        import http.client
+
+        class Cut:
+            status, headers = 200, {}
+
+            def read(self):
+                raise http.client.IncompleteRead(b"")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        with mock.patch.object(config, "TURNITIN_ENABLED", True), \
+                mock.patch.object(config, "TURNITIN_URL", "https://tenant.turnitin.com/api/v1"), \
+                mock.patch.object(config, "TURNITIN_API_KEY", KEY), mock.patch.object(config, "TURNITIN_EULA_VERSION", "v1"), \
+                mock.patch.object(pipeline, "_stored_pdf", return_value=PDF), \
+                mock.patch.object(turnitin.urllib.request, "urlopen", return_value=Cut()):
+            sub = paper()
+            self.assertTrue(pipeline.run_plagiarism(sub))  # escalated, not raised
+        self.assertIn("Turnitin check failed", sub["runs"][-1]["summary"])
+
+
+ENV_BASE = {"TURNITIN_ENABLED": "1"}
+
+
+def load_settings(**env):
+    """Import app.config in a fresh process with the given TURNITIN_* values, and report what it loaded."""
+    import os
+    import subprocess
+    import sys
+    code = ("from app import config as c; print(c.TURNITIN_THRESHOLD, c.TURNITIN_TIMEOUT_S, c.TURNITIN_POLL_S)")
+    full = {k: v for k, v in os.environ.items() if not k.startswith("TURNITIN_")}
+    full.update(ENV_BASE)
+    full.update(env)
+    return subprocess.run([sys.executable, "-c", code], env=full, capture_output=True, text=True,
+                          cwd=os.path.dirname(os.path.abspath(__file__)))
+
+
+class SettingBounds(unittest.TestCase):
+    def test_a_non_finite_or_out_of_range_threshold_stops_startup_when_on(self):
+        for bad in ("nan", "inf", "-inf", "1.5", "-0.1", "abc"):
+            out = load_settings(TURNITIN_THRESHOLD=bad)
+            self.assertNotEqual(out.returncode, 0, bad)
+            self.assertIn("TURNITIN_THRESHOLD", out.stderr)
+
+    def test_the_threshold_bounds_are_inclusive_and_accepted(self):
+        for ok in ("0", "0.25", "1"):
+            out = load_settings(TURNITIN_THRESHOLD=ok)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual(float(out.stdout.split()[0]), float(ok))
+
+    def test_timeout_must_be_finite_and_positive(self):
+        for bad in ("nan", "inf", "0", "-5"):
+            out = load_settings(TURNITIN_TIMEOUT_S=bad)
+            self.assertNotEqual(out.returncode, 0, bad)
+            self.assertIn("TURNITIN_TIMEOUT_S", out.stderr)
+
+    def test_poll_interval_must_be_finite_and_not_negative(self):
+        for bad in ("nan", "inf", "-1"):
+            out = load_settings(TURNITIN_POLL_S=bad)
+            self.assertNotEqual(out.returncode, 0, bad)
+            self.assertIn("TURNITIN_POLL_S", out.stderr)
+        out = load_settings(TURNITIN_POLL_S="0")  # zero polling is allowed
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.split()[2], "0.0")
+
+    def test_bad_values_are_ignored_when_turnitin_is_off(self):
+        out = load_settings(TURNITIN_ENABLED="", TURNITIN_THRESHOLD="nan", TURNITIN_TIMEOUT_S="-5", TURNITIN_POLL_S="inf")
+        self.assertEqual((out.returncode, out.stdout.split()), (0, ["0.25", "120.0", "3.0"]), out.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

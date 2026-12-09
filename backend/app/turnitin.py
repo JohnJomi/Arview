@@ -17,6 +17,7 @@ What the app does with it (see pipeline.run_plagiarism_turnitin):
 Polling is used instead of webhooks, so no public callback URL is needed. It runs inside the upload request,
 which is fine for a trial; a task queue (a later release) is the proper home for the waiting.
 """
+import http.client
 import json
 import time
 import urllib.error
@@ -62,15 +63,18 @@ def urllib_transport(timeout: float = 30.0) -> Transport:
         req = urllib.request.Request(url, data=body, method=method, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw = resp.read()
+                raw = resp.read()  # a connection cut mid-body raises http.client.IncompleteRead
                 return resp.status, dict(resp.headers), _decode(raw)
         except urllib.error.HTTPError as exc:
-            raw = exc.read()
+            try:
+                raw = exc.read()
+            except (http.client.HTTPException, OSError):
+                raw = b""  # the error body is optional; the status code is what matters
             try:
                 return exc.code, dict(exc.headers), _decode(raw)
             except TurnitinError:
                 return exc.code, dict(exc.headers), {}
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
             raise TurnitinError(f"could not reach Turnitin ({type(exc).__name__})") from exc
     return send
 
