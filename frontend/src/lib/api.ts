@@ -1,6 +1,6 @@
-// Submissions come from the FastAPI backend (/api, proxied by Vite).
-// The user and reviewer directories shown in the UI are still mock data.
-import { REVIEWERS, USERS } from '../data/seed'
+// Submissions, accounts and sign-in come from the FastAPI backend (/api, proxied by Vite).
+// The reviewer directory shown in the admin console is still mock data.
+import { REVIEWERS } from '../data/seed'
 import type { AuthorSubmission, Recommendation, ReviewAssignment, Reviewer, Role, Stage, Submission, User } from '../data/seed'
 
 export const TOKEN_KEY = 'jr.token.v1'
@@ -48,10 +48,9 @@ const post = <T,>(path: string, body: unknown) =>
 
 // POST /auth/login
 export async function login(email: string, password: string, role: Role): Promise<User> {
-  const { token, user } = await post<{ token: string; user: User }>('/auth/login', { email, password })
-  if (user.role !== role) throw new Error(`This account is not registered as ${role === 'author' ? 'an author' : `a ${role}`}.`)
-  sessionStorage.setItem(TOKEN_KEY, token)
-  return user
+  const session = await post<Session>('/auth/login', { email, password })
+  if (session.user.role !== role) throw new Error(`This account is not registered as ${role === 'author' ? 'an author' : `a ${role}`}.`)
+  return startSession(session)
 }
 
 // GET /submissions: the server decides what each role sees.
@@ -94,9 +93,34 @@ export const submitReport = (id: string, report: { recommendation: Recommendatio
 export const finalDecision = (id: string, decision: 'accept' | 'revise' | 'reject', reason: string) =>
   post<Submission>(`/submissions/${id}/final-decision`, { decision, reason })
 
-// GET /admin/users
-export async function listUsers(): Promise<User[]> { await delay(); return USERS }
-// GET /reviewers
-export async function listReviewers(): Promise<Reviewer[]> { await delay(); return REVIEWERS }
+// Accounts. A token is kept only for the tab (sessionStorage), like a normal sign-in.
+type Session = { token: string; user: User }
+function startSession({ token, user }: Session): User {
+  sessionStorage.setItem(TOKEN_KEY, token)
+  return user
+}
 
-export function userById(id: string) { return USERS.find((u) => u.id === id) }
+// POST /auth/register: authors sign themselves up and are signed in.
+export const register = async (input: { name: string; email: string; institution: string; password: string }) =>
+  startSession(await post<Session>('/auth/register', input))
+
+// POST /auth/set-password: redeem an invitation or reset link.
+export const setPassword = async (token: string, password: string) =>
+  startSession(await post<Session>('/auth/set-password', { token, password }))
+
+// POST /auth/password: the old sessions end; this one continues on the new token.
+export const changePassword = async (current: string, next: string) =>
+  startSession(await post<Session>('/auth/password', { current, new: next }))
+
+// Admin: GET/POST /admin/users, and per user: link, deactivate, reactivate.
+export interface AdminUser extends User { active: boolean; pending: boolean; submissions: number }
+export interface Invitation { user: User; link: string; expiresInHours: number }
+export const listUsers = () => request<AdminUser[]>('/admin/users')
+export const inviteUser = (input: { name: string; email: string; institution: string; role: Role; domains: string[]; cap: number }) =>
+  post<Invitation>('/admin/users', input)
+export const newLink = (id: string) => post<Invitation>(`/admin/users/${encodeURIComponent(id)}/link`, {})
+export const deactivateUser = (id: string) => post<AdminUser>(`/admin/users/${encodeURIComponent(id)}/deactivate`, {})
+export const reactivateUser = (id: string) => post<AdminUser>(`/admin/users/${encodeURIComponent(id)}/reactivate`, {})
+
+// GET /reviewers (mock)
+export async function listReviewers(): Promise<Reviewer[]> { await delay(); return REVIEWERS }

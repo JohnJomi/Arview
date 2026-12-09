@@ -1,21 +1,22 @@
 """FastAPI gateway (architecture.md §10).
 
 Data is in PostgreSQL (models.py) and PDFs in file storage (storage.py).
-Limits: demo accounts only (auth.py), stages other than scope are mocks.
+Accounts and passwords: auth.py. Stages other than scope are mocks unless Turnitin / a model is switched on.
 """
 import hashlib
 import uuid
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response as FileDownload
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import auth, pipeline, scope, store, taxonomy
 from .db import get_session
-from .models import CorrectionLabel
+from .models import CorrectionLabel, Reviewer, Submission, User
 from .storage import files
 
 app = FastAPI(title="Journal Review API")
@@ -44,9 +45,142 @@ class Login(BaseModel):
     password: str
 
 
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
 @app.post("/api/auth/login")
-def log_in(body: Login, session: Session = Depends(get_session)):
-    return auth.login(session, body.email, body.password)
+def log_in(body: Login, request: Request, session: Session = Depends(get_session)):
+    return auth.login(session, body.email, body.password, client_ip(request))
+
+
+class Register(BaseModel):
+    name: str = Field(max_length=200)
+    email: str = Field(max_length=320)
+    institution: str = Field(max_length=300)
+    password: str = Field(max_length=auth.MAX_PASSWORD + 1)
+
+
+@app.post("/api/auth/register", status_code=201)
+def register(body: Register, request: Request, session: Session = Depends(get_session)):
+    """Authors sign themselves up. Reviewers and admins only come from an admin's invitation."""
+    return auth.register_author(session, name=body.name, email=body.email, institution=body.institution,
+                                password=body.password, ip=client_ip(request))
+
+
+class SetPassword(BaseModel):
+    token: str = Field(max_length=200)
+    password: str = Field(max_length=auth.MAX_PASSWORD + 1)
+
+
+@app.post("/api/auth/set-password")
+def set_password(body: SetPassword, session: Session = Depends(get_session)):
+    """Redeem an invitation or reset link. Signs the person in."""
+    return auth.set_password_with_link(session, body.token, body.password)
+
+
+class ChangePassword(BaseModel):
+    current: str = Field(max_length=auth.MAX_PASSWORD + 1)
+    new: str = Field(max_length=auth.MAX_PASSWORD + 1)
+
+
+@app.post("/api/auth/password")
+def change_password(body: ChangePassword, user: dict = Depends(auth.current_user),
+                    session: Session = Depends(get_session)):
+    return auth.change_password(session, user["id"], body.current, body.new)
+
+
+def user_row(session: Session, user: User) -> dict:
+    return {**auth.public(user), "active": user.active, "pending": user.password_hash is None,
+            "submissions": session.scalar(select(func.count()).select_from(Submission)
+                                          .where(Submission.author_id == user.id))}
+
+
+@app.get("/api/admin/users", dependencies=editor)
+def list_users(session: Session = Depends(get_session)):
+    users = session.scalars(select(User).order_by(User.joined, User.id))
+    return [user_row(session, u) for u in users]
+
+
+class Invite(BaseModel):
+    name: str = Field(max_length=200)
+    email: str = Field(max_length=320)
+    institution: str = Field(max_length=300)
+    role: Literal["author", "reviewer", "admin"]
+    domains: list[str] = Field(default_factory=list, max_length=20)
+    cap: int = Field(default=4, ge=1, le=20)
+
+
+def invitation(user: User, token: str) -> dict:
+    # No e-mail is sent yet (STATUS.md): the admin hands this link over. It is shown once and cannot be recovered.
+    return {"user": auth.public(user), "link": f"/set-password?token={token}", "expiresInHours": 72}
+
+
+@app.post("/api/admin/users", status_code=201, dependencies=editor)
+def invite_user(body: Invite, session: Session = Depends(get_session)):
+    email, name, institution = auth.normalise_email(body.email), body.name.strip(), body.institution.strip()
+    if not name or not institution:
+        raise HTTPException(422, "Name and institution are required")
+    if not auth.EMAIL.match(email):
+        raise HTTPException(422, "Enter a valid email address")
+    domains = list(dict.fromkeys(d.strip() for d in body.domains if d.strip()))
+    if body.role == "reviewer" and not domains:
+        raise HTTPException(422, "Give the reviewer at least one area of expertise")
+    if session.scalar(select(User.id).where(User.email == email)):
+        raise HTTPException(409, "An account with this email already exists")
+    user = User(id=auth.new_user_id(), email=email, name=name, role=body.role, institution=institution,
+                joined=datetime.now(timezone.utc).date())
+    session.add(user)
+    session.flush()
+    if body.role == "reviewer":
+        session.add(Reviewer(id="r" + uuid.uuid4().hex[:8], user_id=user.id, name=name, institution=institution,
+                             domains=domains, workload=0, cap=body.cap))
+    token = auth.issue_link(session, user, "invite")
+    session.commit()
+    return invitation(user, token)
+
+
+def target_user(session: Session, uid: str) -> User:
+    user = session.get(User, uid, with_for_update=True)
+    if not user:
+        raise HTTPException(404, "User not found")
+    return user
+
+
+@app.post("/api/admin/users/{uid}/link", dependencies=editor)
+def new_link(uid: str, session: Session = Depends(get_session)):
+    """A fresh set-password link (a forgotten password, or an invitation that expired)."""
+    user = target_user(session, uid)
+    if not user.active:
+        raise HTTPException(409, "Reactivate the account first")
+    token = auth.issue_link(session, user, "invite" if user.password_hash is None else "reset")
+    session.commit()
+    return invitation(user, token)
+
+
+@app.post("/api/admin/users/{uid}/deactivate")
+def deactivate_user(uid: str, admin: dict = Depends(auth.require("admin")), session: Session = Depends(get_session)):
+    user = target_user(session, uid)
+    if user.id == admin["id"]:
+        raise HTTPException(409, "You cannot deactivate your own account")
+    user.active = False  # open sessions stop working on their next request
+    session.commit()
+    return user_row(session, user)
+
+
+@app.post("/api/admin/users/{uid}/reactivate", dependencies=editor)
+def reactivate_user(uid: str, session: Session = Depends(get_session)):
+    user = target_user(session, uid)
+    user.active = True
+    session.commit()
+    return user_row(session, user)
+
+
+def named(session: Session, subs: list) -> list[dict]:
+    """The editor sees who wrote each paper, from the real user table."""
+    ids = {s["authorId"] for s in subs}
+    names = {u.id: u.name for u in session.scalars(select(User).where(User.id.in_(ids)))} if ids else {}
+    return [{**s, "authorName": names.get(s["authorId"])} for s in subs]
 
 
 def get(session: Session, sid: str, lock: bool = False) -> store.Record:
@@ -85,7 +219,7 @@ def pdf(file, sid: str) -> FileDownload:
 def list_submissions(user: dict = Depends(auth.require("author", "admin")),
                      session: Session = Depends(get_session)):
     if user["role"] == "admin":
-        return store.load_all(session)
+        return named(session, store.load_all(session))
     return [author_view(s) for s in store.load_all(session, author_id=user["id"])]
 
 
@@ -93,7 +227,7 @@ def list_submissions(user: dict = Depends(auth.require("author", "admin")),
 def get_submission(sid: str, user: dict = Depends(auth.require("author", "admin")),
                    session: Session = Depends(get_session)):
     if user["role"] == "admin":
-        return get(session, sid)
+        return named(session, [get(session, sid)])[0]
     sub = store.load(session, sid)
     if not sub or sub["authorId"] != user["id"]:
         raise HTTPException(404, "Submission not found")  # same answer, so ids are not confirmed

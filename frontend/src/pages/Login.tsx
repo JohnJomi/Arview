@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Check } from 'lucide-react'
 import { login } from '../lib/api'
 import { homeFor, useAuth } from '../lib/auth'
@@ -81,6 +81,12 @@ export default function Login() {
             {busy ? 'Signing in…' : <>Sign in <ArrowRight size={17} /></>}
           </button>
         </form>
+
+        <p className="field-note" style={{ marginTop: '1rem' }}>
+          {role === 'author'
+            ? <>New here? <Link to="/register">Create an author account</Link>.</>
+            : <>Reviewer and admin accounts are created by the editorial office. Forgot your password? Ask them for a new link.</>}
+        </p>
 
         <div className="demo-creds">
           Demo account: <code>{current.demo}</code>{' '}

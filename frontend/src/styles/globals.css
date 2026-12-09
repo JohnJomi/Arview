@@ -140,7 +140,7 @@ a { color: inherit; }
 }
 .field-note { font-size: 0.8125rem; color: var(--ink-faint); margin-top: 0.45rem; }
 
-input[type="text"], input[type="password"], input:not([type]) {
+input[type="text"], input[type="password"], input[type="number"], select, input:not([type]) {
   width: 100%; padding: 0.95rem 1.05rem;
   font: inherit; font-size: var(--t-body); color: var(--ink);
   background: var(--paper); border: 1px solid var(--line-firm);

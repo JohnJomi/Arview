@@ -4,6 +4,8 @@ import { homeFor, useAuth } from './lib/auth'
 import type { Role } from './data/seed'
 import AppShell from './components/AppShell'
 import Login from './pages/Login'
+import Register from './pages/Register'
+import SetPassword from './pages/SetPassword'
 import MySubmissions from './pages/author/MySubmissions'
 import Submit from './pages/author/Submit'
 import Overview from './pages/admin/Overview'
@@ -26,6 +28,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={user ? <Navigate to={homeFor(user.role)} replace /> : <Login />} />
+      <Route path="/register" element={user ? <Navigate to={homeFor(user.role)} replace /> : <Register />} />
+      <Route path="/set-password" element={<SetPassword />} />
       <Route path="/author" element={<Guard role="author"><AppShell /></Guard>}>
         <Route index element={<MySubmissions />} />
         <Route path="submit" element={<Submit />} />

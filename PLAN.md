@@ -12,7 +12,7 @@ Design reference: `~/JourneReview/frontend` (v0 build; identical to `Arview/fron
 ## Scope of this phase (as built)
 1. v4 docs copied into `Docs/`; v4 note at the top of `architecture.md`.
 2. FastAPI gateway (`backend/app/main.py`) with the state machine and mock agents in `backend/app/pipeline.py`, in memory.
-3. Demo sign-in with signed tokens and role checks (`backend/app/auth.py`).
+3. Sign-in with signed tokens and role checks (`backend/app/auth.py`); real per-user accounts since the accounts release (see README).
 4. Editor queue and submission page in the admin area; the frontend calls the API through `frontend/src/lib/api.ts`.
 5. Author status view without reviewer data.
 
@@ -46,7 +46,7 @@ overwritten), `stage_runs`, `assignments`, `audit_events` (the database blocks u
 - Settings come from `DATABASE_URL`, `STORAGE_DIR` and `APP_ENV`.
 - Demo data is loaded by `python -m app.seed`, refused when `APP_ENV=production`.
 
-Not in this part: real accounts and password hashing, reviewer PDF download, resubmission screen,
+Not in this part: real accounts and password hashing (done later), reviewer PDF download, resubmission screen,
 task queue, AWS setup.
 
 ## Review reports (Release 1)

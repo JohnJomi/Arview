@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { FileText } from 'lucide-react'
-import { getSubmissions, userById } from '../../lib/api'
+import { getSubmissions } from '../../lib/api'
 import type { Submission } from '../../data/seed'
 import { Empty, NEEDS_EDITOR, StatusBadge, fmtDate, fmtSize } from '../../components/ui'
 
@@ -26,7 +26,7 @@ export default function Articles() {
     const f = FILTERS.find((x) => x.id === filter)!
     const needle = q.toLowerCase()
     return (subs ?? []).filter(f.test).filter((s) =>
-      !needle || s.title.toLowerCase().includes(needle) || (userById(s.authorId)?.name ?? '').toLowerCase().includes(needle))
+      !needle || s.title.toLowerCase().includes(needle) || (s.authorName ?? '').toLowerCase().includes(needle))
   }, [subs, q, filter])
 
   return (
@@ -54,11 +54,10 @@ export default function Articles() {
               <thead><tr><th>Title</th><th>Author</th><th>File</th><th>Submitted</th><th>Status</th></tr></thead>
               <tbody>
                 {rows.map((s) => {
-                  const a = userById(s.authorId)
                   return (
                     <tr key={s.id} className="clickable" onClick={() => nav(`/admin/articles/${s.id}`)}>
                       <td><div className="cell-title"><Link to={`/admin/articles/${s.id}`}>{s.title}</Link></div></td>
-                      <td>{a?.name ?? '—'}<div className="cell-sub">{a?.institution}</div></td>
+                      <td>{s.authorName ?? '—'}<div className="cell-sub">{s.institution}</div></td>
                       <td className="cell-sub">{fmtSize(s.fileSize)}</td>
                       <td>{fmtDate(s.createdAt)}</td>
                       <td><StatusBadge state={s.state} /></td>

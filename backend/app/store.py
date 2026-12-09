@@ -7,11 +7,11 @@ import copy
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from . import pipeline
-from .models import Assignment, AuditEvent, ManuscriptFile, ReviewReport, Reviewer, StageRun, Submission
+from .models import Assignment, AuditEvent, ManuscriptFile, ReviewReport, Reviewer, StageRun, Submission, User
 
 
 class Record(dict):
@@ -33,7 +33,9 @@ def _when(ts: str) -> datetime:
 
 
 def reviewer_pool(session: Session) -> list[tuple]:
-    rows = session.scalars(select(Reviewer).order_by(func.length(Reviewer.id), Reviewer.id))
+    rows = session.scalars(select(Reviewer).outerjoin(User, Reviewer.user_id == User.id)
+                           .where(or_(Reviewer.user_id.is_(None), User.active))  # a deactivated reviewer is not offered
+                           .order_by(func.length(Reviewer.id), Reviewer.id))
     return [(r.id, r.name, r.institution, r.domains, r.workload, r.cap) for r in rows]
 
 

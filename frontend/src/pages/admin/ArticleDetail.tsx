@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { decide, downloadManuscript, finalDecision, getSubmission, getTaxonomy, respondAssignment, submissionPdfPath, userById } from '../../lib/api'
+import { decide, downloadManuscript, finalDecision, getSubmission, getTaxonomy, respondAssignment, submissionPdfPath } from '../../lib/api'
 import { RECOMMENDATION_LABEL } from '../../data/seed'
 import type { Stage, Submission, SubmissionState } from '../../data/seed'
 import { Pipeline, StatusBadge, fmtDate, fmtSize, rejectedStage } from '../../components/ui'
@@ -61,7 +61,7 @@ export default function ArticleDetail() {
         <div className="stack">
           <section className="card">
             <p className="cell-sub">
-              {userById(sub.authorId)?.name} · {sub.institution} · {fmtDate(sub.createdAt)} · {sub.fileName} ({fmtSize(sub.fileSize)})
+              {sub.authorName} · {sub.institution} · {fmtDate(sub.createdAt)} · {sub.fileName} ({fmtSize(sub.fileSize)})
             </p>
             <p className="muted" style={{ fontSize: 'var(--t-small)', marginTop: '0.75rem' }}>{sub.abstract}</p>
             <button className="btn btn-ghost btn-sm" style={{ marginTop: '0.75rem' }} disabled={busy}
